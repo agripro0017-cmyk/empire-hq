@@ -1,0 +1,27 @@
+import React,{useEffect,useMemo,useState} from "react";
+import {collection,getDocs} from "firebase/firestore";
+import {AlertTriangle,CalendarClock,Package,ClipboardList,FileCheck,ShoppingCart,ShieldAlert} from "lucide-react";
+const n=v=>Number(v)||0;
+const today=()=>new Date().toISOString().slice(0,10);
+const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
+export default function CEOBriefing({user,db,businesses,onNavigate}){
+ const [data,setData]=useState({obligations:[],products:[],tasks:[],compliance:[],purchaseOrders:[],risks:[],payroll:[],bookings:[]});
+ const [error,setError]=useState("");
+ useEffect(()=>{let live=true;async function load(){try{const names=Object.keys(data);const rows=await Promise.all(names.map(async name=>{const s=await getDocs(collection(db,`users/${user.uid}/${name}`));return [name,s.docs.map(d=>({id:d.id,...d.data()})).filter(x=>!x.archived)];}));if(live)setData(Object.fromEntries(rows));}catch(e){if(live)setError(e.message);}}load();return()=>{live=false;};},[user.uid]);
+ const businessName=id=>businesses.find(b=>b.id===id)?.name||"Unassigned business";
+ const dueDate=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+ const alerts=useMemo(()=>{
+  const out=[];
+  const obligations=data.obligations.filter(x=>x.dueDate&&x.dueDate<=dueDate&&Math.max(0,n(x.principal)-n(x.paid))>0);
+  obligations.forEach(x=>out.push({level:x.dueDate<today()?"high":"medium",icon:AlertTriangle,title:"Payment due: "+(x.counterparty||"Obligation"),detail:businessName(x.businessId)+" · "+money(Math.max(0,n(x.principal)-n(x.paid)))+" · Due "+x.dueDate,tab:"operations"}));
+  data.products.filter(x=>n(x.reorderLevel)>0&&n(x.quantityOnHand)<=n(x.reorderLevel)).forEach(x=>out.push({level:"medium",icon:Package,title:"Low stock: "+x.name,detail:businessName(x.businessId)+" · "+n(x.quantityOnHand)+" "+(x.unit||"units")+" remaining",tab:"stock"}));
+  data.tasks.filter(x=>x.dueDate&&x.dueDate<today()&&!["completed","closed"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"high",icon:ClipboardList,title:"Overdue task: "+x.title,detail:(x.assignee||"Unassigned")+" · Due "+x.dueDate,tab:"operations"}));
+  data.compliance.filter(x=>x.expiryDate&&x.expiryDate<=dueDate&&String(x.status||"").toLowerCase()!=="renewed").forEach(x=>out.push({level:x.expiryDate<today()?"high":"medium",icon:FileCheck,title:"Renewal / expiry: "+x.item,detail:businessName(x.businessId)+" · "+x.expiryDate,tab:"operations"}));
+  data.risks.filter(x=>n(x.likelihood)*n(x.impact)>=15&&!["closed","resolved"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"high",icon:ShieldAlert,title:"High risk: "+x.title,detail:businessName(x.businessId)+" · Score "+n(x.likelihood)*n(x.impact)+"/25",tab:"operations"}));
+  data.purchaseOrders.filter(x=>!["completed","delivered","cancelled","rejected"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"medium",icon:ShoppingCart,title:"Open procurement: "+(x.reference||x.supplier||"Purchase request"),detail:businessName(x.businessId)+" · "+money(x.estimatedCost),tab:"operations"}));
+  data.payroll.filter(x=>!["paid","complete","completed"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"medium",icon:CalendarClock,title:"Payroll not marked paid: "+(x.employee||"Employee"),detail:businessName(x.businessId)+" · "+money(x.net),tab:"operations"}));
+  return out.sort((a,b)=>(a.level==="high"?0:1)-(b.level==="high"?0:1));
+ },[data,businesses]);
+ const counts={obligations:data.obligations.filter(x=>x.dueDate&&x.dueDate<=dueDate&&Math.max(0,n(x.principal)-n(x.paid))>0).length,lowStock:data.products.filter(x=>n(x.reorderLevel)>0&&n(x.quantityOnHand)<=n(x.reorderLevel)).length,overdueTasks:data.tasks.filter(x=>x.dueDate&&x.dueDate<today()&&!["completed","closed"].includes(String(x.status||"").toLowerCase())).length,highRisks:data.risks.filter(x=>n(x.likelihood)*n(x.impact)>=15&&!["closed","resolved"].includes(String(x.status||"").toLowerCase())).length};
+ return <section className="panel"><div className="panel-head"><div><h3>CEO briefing · attention required</h3><p className="muted">Live operational alerts from your registers. Review and update source records as items are resolved.</p></div><span className="period-pill">{alerts.length} ALERTS</span></div>{error&&<p className="error">{error}</p>}<div className="stats-grid"><div className="stat-card"><div className="stat-top">Payments due / overdue</div><strong>{counts.obligations}</strong><small>Next 30 days and past due</small></div><div className="stat-card"><div className="stat-top">Low-stock items</div><strong>{counts.lowStock}</strong><small>At or below reorder level</small></div><div className="stat-card"><div className="stat-top">Overdue tasks</div><strong>{counts.overdueTasks}</strong><small>Not marked completed</small></div><div className="stat-card"><div className="stat-top">High / critical risks</div><strong>{counts.highRisks}</strong><small>Risk score 15–25</small></div></div><div>{alerts.slice(0,8).map((a,i)=>{const Icon=a.icon;return <div className="signal" key={i}><span className={`signal-dot ${a.level==="high"?"warn":"info"}`}/><Icon size={17}/><div style={{flex:1}}><b>{a.title}</b><p>{a.detail}</p></div><button className="text-btn" onClick={()=>onNavigate(a.tab)}>Review</button></div>})}{!alerts.length&&<div className="empty">No urgent operational alerts from the records currently entered.</div>}</div></section>;
+}
