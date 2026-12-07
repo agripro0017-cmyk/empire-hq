@@ -6,13 +6,14 @@ import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, serverTimestamp
 import { LayoutDashboard, BriefcaseBusiness, Wallet, Package, Users, Target, Lightbulb, FileDown, LogOut, Plus, Menu, X, Trash2, Pencil, TrendingUp, CircleDollarSign, Activity, ChevronDown } from "lucide-react";
 
 const starter = [
-  ["KwaPS LP Gas","Retail","USD","Track kilograms sold, refill costs, stock and repeat customers."],
-  ["Russian Sausages","Food & retail","USD","Track units purchased, sold, wastage and gross margin."],
-  ["Beer Trading","Food & retail","USD","Track bottles, stock purchases, sales and cash."],
-  ["Silwane EcoLodge & Campsite","Tourism","USD","Track enquiries, bookings, guests, deposits and trip costs."],
-  ["Lekokesh","Digital product","USD","Track subscriptions, sales, operating costs and active users."],
-  ["Primary School Mark Scheduler","Digital product","USD","Track customers, licences, revenue and support costs."],
-  ["Digital Services","Services","USD","Track jobs, clients, fees and delivery costs."]
+  ["KwaPS LP Gas","Retail","USD","LP gas retail: kilograms purchased and sold, cylinder/refill control, supplier costs and repeat customers."],
+  ["Butchery","Food & retail","USD","Meat and Russian sausage trading: item-level stock, batches, sales, wastage and gross margins."],
+  ["Liquor Store","Retail","USD","Beverage retail: bottle-level inventory, supplier purchases, sales, age-compliant operations and cash control."],
+  ["Silwane EcoLodge & Campsite","Tourism","USD","Currently a tour organiser and trip planner; track enquiries, bookings, deposits, supplier costs and future lodge development separately."],
+  ["Agriculture & Rabbit Farming","Agriculture","USD","Crop and livestock operations, feed, breeding, harvests, assets, infrastructure, supplier balances and farm sales."],
+  ["Lekokesh","Digital product","USD","Education platform: subscriptions, users, institutional customers, operating costs and product development."],
+  ["Taskora Marketplace","Digital product","USD","Marketplace: vendors, listings, orders, commissions, delivery, refunds and platform operating costs."],
+  ["Primary School Mark Schedule","Digital product","USD","Education software: school subscriptions, licences, customers, revenue, support and development costs."]
 ];
 const today = () => new Date().toISOString().slice(0,10);
 const money = n => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(Number(n)||0);
@@ -38,8 +39,26 @@ export default function App(){
         getDocs(collection(db,`${base}/goals`))
       ]);
       let bs=b.docs.map(d=>({id:d.id,...d.data()}));
-      if(!bs.length){
-        for(const s of starter){const ref=await addDoc(collection(db,`${base}/businesses`),{name:s[0],category:s[1],currency:s[2],description:s[3],targetMonthly:0,status:"Active",createdAt:serverTimestamp()});bs.push({id:ref.id,name:s[0],category:s[1],currency:s[2],description:s[3],targetMonthly:0,status:"Active"});}
+      // Idempotent portfolio setup: add missing ventures, normalise only the original starter names,
+      // and preserve any additional businesses the owner has created.
+      const aliases={"Russian Sausages":"Butchery","Beer Trading":"Liquor Store","Primary School Mark Scheduler":"Primary School Mark Schedule"};
+      for(const existing of [...bs]){
+        const canonical=aliases[existing.name];
+        if(canonical){
+          await updateDoc(doc(db,`${base}/businesses`,existing.id),{name:canonical});
+          existing.name=canonical;
+        }
+      }
+      for(const item of starter){
+        let existing=bs.find(x=>x.name===item[0]);
+        if(!existing){
+          const ref=await addDoc(collection(db,`${base}/businesses`),{name:item[0],category:item[1],currency:item[2],description:item[3],targetMonthly:0,status:"Active",createdAt:serverTimestamp()});
+          existing={id:ref.id,name:item[0],category:item[1],currency:item[2],description:item[3],targetMonthly:0,status:"Active"};
+          bs.push(existing);
+        }else if(existing.description!==item[3] && (existing.description||"").trim()===""){
+          await updateDoc(doc(db,`${base}/businesses`,existing.id),{description:item[3],category:item[1]});
+          existing.description=item[3];existing.category=item[1];
+        }
       }
       setBusinesses(bs);setEntries(e.docs.map(d=>({id:d.id,...d.data()})));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
     }catch(err){setError(err.message||"Could not load your records. Check Firestore setup and rules.");}
