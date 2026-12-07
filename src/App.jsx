@@ -9,7 +9,7 @@ import Investments from "./Investments";
 import StaffManagement from "./StaffManagement";
 import StaffPortal from "./StaffPortal";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "firebase/auth";
-import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, serverTimestamp, query, orderBy, writeBatch, getDoc, setDoc } from "firebase/firestore";
+import { collection, addDoc, getDocs, deleteDoc, doc, updateDoc, serverTimestamp, query, orderBy, where, writeBatch, getDoc, setDoc } from "firebase/firestore";
 import { LayoutDashboard, BriefcaseBusiness, Wallet, Package, Users, Target, Lightbulb, FileDown, LogOut, Plus, Menu, X, Archive, Pencil, TrendingUp, CircleDollarSign, Activity, ChevronDown, PiggyBank } from "lucide-react";
 
 const starter = [
