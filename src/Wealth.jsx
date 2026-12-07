@@ -27,8 +27,8 @@ export default function Wealth({user,db}){
  const balance=code=>journals.reduce((sum,j)=>sum+(j.debitAccount===code?n(j.debit):0)-(j.creditAccount===code?n(j.credit):0),0);
  const cash=balance("1000"),receivables=balance("1100"),payables=-balance("2000"),loans=-balance("2100"),taxes=-balance("2200");
  const currentMonthJournals=journals.filter(j=>String(j.date||"").slice(0,7)===today().slice(0,7));
- const income=currentMonthJournals.reduce((s,j)=>s+(["4000","4100","4200"].includes(j.creditAccount)?n(j.credit):0)-(["4000","4100","4200"].includes(j.debitAccount)?n(j.debit):0),0);
- const expenses=currentMonthJournals.reduce((s,j)=>s+(["5000","6000","6100","6200"].includes(j.debitAccount)?n(j.debit):0)-(["5000","6000","6100","6200"].includes(j.creditAccount)?n(j.credit):0),0);
+ const income=currentMonthJournals.reduce((s,j)=>s+(["4000","4100","4200","4900"].includes(j.creditAccount)?n(j.credit):0)-(["4000","4100","4200","4900"].includes(j.debitAccount)?n(j.debit):0),0);
+ const expenses=currentMonthJournals.reduce((s,j)=>s+(["5000","6000","6100","6200","6300"].includes(j.debitAccount)?n(j.debit):0)-(["5000","6000","6100","6200","6300"].includes(j.creditAccount)?n(j.credit):0),0);
  const netProfit=income-expenses;
  const dueSoon=obligations.filter(o=>o.dueDate&&o.dueDate<=new Date(Date.now()+30*86400000).toISOString().slice(0,10)).reduce((s,o)=>s+Math.max(0,n(o.principal)-n(o.paid)),0);
  const unpaidPayroll=payroll.filter(p=>!["paid","complete","completed"].includes(String(p.status||"").toLowerCase())).reduce((s,p)=>s+n(p.net),0);
