@@ -184,8 +184,11 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
     setBusy(true);setError("");setMessage("");
     try{
       const movementRef=doc(db,`${base}/stockMovements`,m.id),productRef=doc(db,`${base}/products`,m.productId);
-      const entrySnap=await getDocs(query(collection(db,`${base}/entries`),where("sourceMovementId","==",m.id)));
-      const journalSnap=await getDocs(query(collection(db,`${base}/journalEntries`),where("sourceId","==",m.id)));
+      const [entrySnap,productEntrySnap,journalSnap]=await Promise.all([getDocs(query(collection(db,`${base}/entries`),where("sourceMovementId","==",m.id))),getDocs(query(collection(db,`${base}/entries`),where("productId","==",m.productId))),getDocs(query(collection(db,`${base}/journalEntries`),where("sourceId","==",m.id)))]);
+      const expectedEntryType=m.type==="sale"?"sale":["purchase","opening_stock"].includes(m.type)?"stock":["wastage_damage","stocktake_adjustment"].includes(m.type)?"adjustment":"";
+      const expectedEntryAmount=m.type==="sale"?n(m.totalRevenue):n(m.totalCost);
+      const legacyEntry=productEntrySnap.docs.find(d=>!d.data().sourceMovementId&&expectedEntryType&&d.data().type===expectedEntryType&&String(d.data().date||"")===String(m.date||"")&&Math.abs(n(d.data().amount)-expectedEntryAmount)<0.02);
+      const linkedEntryDocs=[...entrySnap.docs];if(legacyEntry&&!linkedEntryDocs.some(d=>d.id===legacyEntry.id))linkedEntryDocs.push(legacyEntry);
       const linkedBatches=batches.filter(b=>b.id===m.batchId||b.id===m.id||b.movementId===m.id);
       await runTransaction(db,async tx=>{
         const ps=await tx.get(productRef);if(!ps.exists())throw new Error("Stock item no longer exists.");const current=ps.data();let quantity=n(current.quantityOnHand);
@@ -204,9 +207,9 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
         }else if(["wastage_damage","stocktake_adjustment","manual_stock_adjustment"].includes(m.type)){quantity-=n(m.quantity);if(quantity< -0.000001)throw new Error("This adjustment cannot be reversed without making stock negative.");}
         else throw new Error("This movement type is not supported for deletion.");
         tx.update(productRef,{quantityOnHand:Math.max(0,quantity),updatedAt:serverTimestamp()});tx.delete(movementRef);
-        entrySnap.docs.forEach(d=>tx.delete(d.ref));journalSnap.docs.forEach(d=>tx.delete(d.ref));
+        linkedEntryDocs.forEach(d=>tx.delete(d.ref));journalSnap.docs.forEach(d=>tx.delete(d.ref));
       });
-      await addDoc(collection(db,`${base}/auditLogs`),{action:"stock_movement_delete",entity:"stockMovements",entityId:m.id,businessId:m.businessId,deletedEntryIds:entrySnap.docs.map(d=>d.id),deletedJournalIds:journalSnap.docs.map(d=>d.id),actorUid:user.uid,createdAt:serverTimestamp()});
+      await addDoc(collection(db,`${base}/auditLogs`),{action:"stock_movement_delete",entity:"stockMovements",entityId:m.id,businessId:m.businessId,deletedEntryIds:linkedEntryDocs.map(d=>d.id),deletedJournalIds:journalSnap.docs.map(d=>d.id),actorUid:user.uid,createdAt:serverTimestamp()});
       await refresh();await onDataChanged?.();setMessage("Stock movement and linked records deleted.");
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
