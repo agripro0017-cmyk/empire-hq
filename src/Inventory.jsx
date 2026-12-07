@@ -54,6 +54,9 @@ export default function Inventory({ user, db, businesses }) {
       const productRef=doc(db,`${base}/products/${movement.productId}`);
       const moveRef=doc(collection(db,`${base}/stockMovements`));
       const entryRef=doc(collection(db,`${base}/entries`));
+      const purchaseJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const saleJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const cogsJournalRef=doc(collection(db,`${base}/journalEntries`));
       await runTransaction(db,async tx=>{
         const snap=await tx.get(productRef);
         if(!snap.exists())throw new Error("This stock item no longer exists.");
@@ -65,7 +68,9 @@ export default function Inventory({ user, db, businesses }) {
           const newAverage=(oldValue+qty*unitCost)/newQty;
           tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,updatedAt:serverTimestamp()});
           tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",quantity:qty,unitCost,totalCost:qty*unitCost,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
-          tx.set(entryRef,{businessId:p.businessId,type:"stock",amount:qty*unitCost,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:new Date().toISOString().slice(0,10),createdAt:serverTimestamp()});
+          const transactionDate=new Date().toISOString().slice(0,10);
+          tx.set(entryRef,{businessId:p.businessId,type:"stock",amount:qty*unitCost,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
+          tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory purchase: "+p.name, debitAccount:"1200",creditAccount:"1000",amount:qty*unitCost,debit:qty*unitCost,credit:qty*unitCost,currency:"USD",source:"inventory_purchase",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
         }else{
           const onHand=n(p.quantityOnHand);
           if(qty>onHand)throw new Error("Insufficient stock. Available: "+onHand+" "+p.unit+".");
@@ -74,7 +79,10 @@ export default function Inventory({ user, db, businesses }) {
           const cogs=qty*n(p.averageCost), revenue=qty*unitPrice;
           tx.update(productRef,{quantityOnHand:onHand-qty,updatedAt:serverTimestamp()});
           tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"sale",quantity:-qty,unitCost:n(p.averageCost),totalCost:cogs,sellingPrice:unitPrice,totalRevenue:revenue,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
-          tx.set(entryRef,{businessId:p.businessId,type:"sale",amount:revenue,cogs,units:qty,unit:p.unit,productId:movement.productId,description:"Stock sale: "+p.name+(movement.note?" — "+movement.note:""),date:new Date().toISOString().slice(0,10),createdAt:serverTimestamp()});
+          const transactionDate=new Date().toISOString().slice(0,10);
+          tx.set(entryRef,{businessId:p.businessId,type:"sale",amount:revenue,cogs,units:qty,unit:p.unit,productId:movement.productId,description:"Stock sale: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
+          tx.set(saleJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory sale: "+p.name, debitAccount:"1000",creditAccount:"4000",amount:revenue,debit:revenue,credit:revenue,currency:"USD",source:"inventory_sale",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+          tx.set(cogsJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Cost of goods sold: "+p.name, debitAccount:"5000",creditAccount:"1200",amount:cogs,debit:cogs,credit:cogs,currency:"USD",source:"inventory_cogs",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
         }
       });
       setShowMovement(false);setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:""});setMessage(mode==="purchase"?"Purchase recorded and weighted-average cost recalculated.":"Sale recorded, stock deducted and cost of goods sold calculated.");await refresh();
