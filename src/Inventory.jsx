@@ -51,7 +51,7 @@ export default function Inventory({ user, db, businesses }) {
     e.preventDefault();setBusy(true);setError("");setMessage("");
     try{
       const qty=n(movement.quantity),currency=movement.currency||"USD",fxToUsd=currency==="USD"?1:n(movement.fxToUsd);
-      if(["purchase","sale"].includes(mode)&&fxToUsd<=0)throw new Error("Enter a positive USD exchange rate for this currency.");
+      if(["purchase","sale"].includes(mode)&&(!Number.isFinite(fxToUsd)||fxToUsd<=0))throw new Error("Enter a positive USD exchange rate for this currency.");
       if(!movement.productId||(mode==="stocktake"?qty<0:qty<=0))throw new Error(mode==="stocktake"?"Choose an item and enter a physical count of zero or more.":"Choose an item and enter a quantity greater than zero.");
       if(["purchase","sale"].includes(mode)&&movement.paymentMethod==="credit"&&!String(movement.counterparty||"").trim())throw new Error(mode==="purchase"?"Enter the supplier for a credit purchase.":"Enter the customer for a credit sale.");
       const productRef=doc(db,`${base}/products/${movement.productId}`);
