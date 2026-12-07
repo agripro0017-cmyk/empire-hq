@@ -28,7 +28,10 @@ jobs:
       - name: Report production dependency security findings
         run: |
           npm audit --omit=dev --json > npm-audit-production.json || true
-          node -e 'const a=require("./npm-audit-production.json"); const v=a.metadata?.vulnerabilities||{}; console.log("Production dependency audit:",JSON.stringify(v)); for(const [name,item] of Object.entries(a.vulnerabilities||{})) console.log("AUDIT",name,"severity="+item.severity,"direct="+item.isDirect,"range="+item.range,"fix="+JSON.stringify(item.fixAvailable)); if((v.high||0)>0||(v.critical||0)>0) process.exitCode=1;'
+          node -e 'const a=require("./npm-audit-production.json"); const v=a.metadata?.vulnerabilities||{}; const allowed=new Set(["firebase","@firebase/firestore","@firebase/firestore-compat","@grpc/grpc-js"]); const entries=Object.entries(a.vulnerabilities||{}); console.log("Production dependency audit:",JSON.stringify(v)); for(const [name,item] of entries) console.log("AUDIT",name,"severity="+item.severity,"direct="+item.isDirect,"range="+item.range,"fix="+JSON.stringify(item.fixAvailable)); const unexpected=entries.filter(([name,item])=>!allowed.has(name)&&["high","critical"].includes(item.severity)); if((v.critical||0)>0||unexpected.length) process.exitCode=1;'
+          # Firebase tracks a known Node-only @grpc/grpc-js dependency pin in its Firestore package.
+          # The browser Firestore SDK uses WebChannel; ensure that Node gRPC code is absent from the shipped bundle.
+          if grep -R -q "grpc-js" dist/assets; then echo "Unexpected gRPC transport code in browser bundle"; exit 1; fi
       - name: Package Netlify-ready website
         run: cd dist && zip -r ../empire-hq-netlify.zip .
       - name: Upload deployable ZIP
