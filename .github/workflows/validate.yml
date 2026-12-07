@@ -4,6 +4,9 @@ on:
     branches: [main]
   push:
     branches: [feature/empire-hq-development]
+concurrency:
+  group: empire-hq-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
