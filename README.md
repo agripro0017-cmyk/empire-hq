@@ -35,7 +35,7 @@ firebase deploy
 You can alternatively deploy `dist` to Netlify or another static host. Set the same `VITE_FIREBASE_*` environment variables in the hosting provider before building.
 
 ## 4. First use
-Create your owner account in the app. All records are stored below `users/{your-auth-uid}/` in Firestore. Security rules restrict access to that signed-in account. Starter businesses are suggested on first sign-up and can be edited or deleted.
+Create your owner account in the app. All records are stored below `users/{your-auth-uid}/` in Firestore. Security rules restrict access to that signed-in account. Starter businesses are created on first sign-up and can be edited or paused; pausing preserves their history.
 
 ## What the built-in intelligence does
 The Strategy tab uses transparent rules based on recorded data: revenue trends, expenses, estimated operating profit, customer activity, goals, and stock levels. The CEO briefing surfaces due obligations, low stock, overdue tasks, compliance renewals, open procurement, unpaid payroll and high-scoring risks. It is not an AI financial adviser and it does not invent missing costs or profit figures. Recommendations improve as you enter more complete records.
@@ -48,8 +48,9 @@ The Strategy tab uses transparent rules based on recorded data: revenue trends, 
 - Estimated operating profit: gross profit less operating expenses.
 - Stock purchases: inventory cash outflow. They are not automatically treated as an expense in profit calculations, avoiding double-counting stock that has not yet sold.
 - Owner withdrawals, capital contributions, and loans are cash movements, not sales revenue.
+- Cashbook, inventory and manual journal entries accept USD, ZAR, ZWL, BWP, GBP, EUR or another currency using a manually entered USD-per-unit exchange rate. Ledger values and group reports are stored in USD. There is no live FX feed; obligations, payroll and owner-planning registers are currently entered in USD.
 
-The current release is owner-only. Firestore rules restrict every workspace record to its authenticated owner. Do not share the owner login with staff. Staff accounts, business-scoped roles, approvals and employee access history are not enabled; they require a separate security-reviewed release before employees can access the workspace. Cashbook archiving, operations record creation/status changes/archives, and obligation payments write audit records visible in Operations → Audit history. Posted journals are retained. The Reports screen includes a full JSON workspace backup as well as CSV exports. The Owner Wealth screen tracks personal savings goals separately, projects 12/24/60-month contributions without assuming investment returns, and calculates a cautious owner-payment planning ceiling from current-month posted profit, ledger cash and protected commitments; it does not execute payments.
+The current release is owner-only. Firestore rules restrict every workspace record to its authenticated owner. Do not share the owner login with staff. Staff accounts, business-scoped roles, approvals and employee access history are not enabled; they require a separate security-reviewed release before employees can access the workspace. Cashbook creation/archiving, operations record creation/updates/status changes/archives, obligation payments, inventory movements, manual journals, opening balances, business pauses and investment changes write audit records visible in Operations → Audit history. Posted journals are retained. The Reports screen includes a full JSON workspace backup as well as CSV exports. The Owner Wealth screen tracks personal savings goals separately, projects 12/24/60-month contributions without assuming investment returns, and calculates a cautious owner-payment planning ceiling from current-month posted profit, ledger cash and protected commitments; it does not execute payments.
 
 
 ## Initial portfolio supplied for this build
