@@ -13,28 +13,41 @@ export default function Wealth({user,db,onDataChanged}){
  const [planForm,setPlanForm]=useState({date:today(),amount:"",notes:""});
  const [showGoal,setShowGoal]=useState(false),[showPlan,setShowPlan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  async function refresh(){
-  const [j,o,p,g,pl,s,e]=await Promise.all([
+  const [j,o,p,g,pl,s,e,sm]=await Promise.all([
    getDocs(collection(db,`${base}/journalEntries`)),getDocs(collection(db,`${base}/obligations`)),
    getDocs(collection(db,`${base}/payroll`)),getDocs(collection(db,`${base}/wealthGoals`)),
-   getDocs(collection(db,`${base}/ownerPayPlans`)),getDoc(doc(db,`${base}/settings`,"wealth")),getDocs(collection(db,`${base}/entries`))
+   getDocs(collection(db,`${base}/ownerPayPlans`)),getDoc(doc(db,`${base}/settings`,"wealth")),getDocs(collection(db,`${base}/entries`)),getDocs(collection(db,`${base}/stockMovements`))
   ]);
   const entryRows=e.docs.map(d=>({id:d.id,...d.data()})).filter(x=>!x.archived);
   let journalRows=j.docs.map(d=>({id:d.id,...d.data()}));
   const postedSources=new Set(journalRows.map(x=>x.sourceId).filter(Boolean));
-  const missing=entryRows.filter(x=>!x.sourceMovementId&&!x.productId&&!(x.principal!=null&&x.interest!=null)&&!postedSources.has(x.id));
+  const stockRows=sm.docs.map(d=>({id:d.id,...d.data()})),usedMoveIds=new Set();
+  const missing=[];
+  for(const entry of entryRows){
+   if(entry.principal!=null&&entry.interest!=null)continue;
+   let sourceId=entry.sourceMovementId||entry.id;
+   if(entry.productId&&!entry.sourceMovementId){
+    const expectedType=entry.type==="sale"?"sale":entry.type==="stock"?"purchase":entry.type==="adjustment"?"wastage_damage":"";
+    const match=stockRows.find(m=>!usedMoveIds.has(m.id)&&m.productId===entry.productId&&String(m.date||"")===String(entry.date||"")&&(!expectedType||m.type===expectedType)&&Math.abs(n(entry.amount)-(entry.type==="sale"?n(m.totalRevenue):n(m.totalCost)))<0.02);
+    if(match){usedMoveIds.add(match.id);sourceId=match.id;}
+   }
+   if(entry.sourceMovementId&&postedSources.has(entry.sourceMovementId))continue;
+   if(postedSources.has(sourceId))continue;
+   missing.push({entry,sourceId});
+  }
   if(missing.length){
    const posts=[];
-   const post=(entry,memo,debitAccount,creditAccount,amount,source)=>{if(n(amount)<=0)return;const ref=doc(collection(db,`${base}/journalEntries`));posts.push({ref,data:{date:entry.date,businessId:entry.businessId||null,memo,debitAccount,creditAccount,amount:n(amount),debit:n(amount),credit:n(amount),currency:"USD",originalCurrency:entry.currency||"USD",originalAmount:entry.originalAmount??n(amount),fxToUsd:entry.fxToUsd??1,source:"legacy_cashbook_reconciliation_"+source,sourceId:entry.id,status:"posted",reconciledFromCashbook:true,createdAt:serverTimestamp(),createdBy:user.uid}});};
-   for(const entry of missing){const amount=n(entry.amount),credit=entry.paymentMethod==="credit";
-    if(entry.type==="sale"||entry.type==="service"){post(entry,entry.description||"Cashbook "+entry.type,credit?"1100":"1000",entry.type==="sale"?"4000":"4100",amount,"revenue");if(entry.type==="sale"&&n(entry.cogs)>0)post(entry,"Cost of goods sold — "+(entry.description||"sale"),"5000","1200",n(entry.cogs),"cogs");}
-    else if(entry.type==="expense")post(entry,entry.description||"Cashbook expense","6000",credit?"2000":"1000",amount,"expense");
-    else if(entry.type==="stock")post(entry,entry.description||"Cashbook stock purchase","1200",credit?"2000":"1000",amount,"stock");
-    else if(entry.type==="receipt")post(entry,entry.description||"Customer receipt","1000","1100",amount,"receipt");
-    else if(entry.type==="supplier_payment")post(entry,entry.description||"Supplier payment","2000","1000",amount,"supplier_payment");
-    else if(entry.type==="capital")post(entry,entry.description||"Owner capital contribution","1000","3000",amount,"capital");
-    else if(entry.type==="withdrawal")post(entry,entry.description||"Owner drawings","3100","1000",amount,"withdrawal");
-    else if(entry.type==="loan_in")post(entry,entry.description||"Loan proceeds","1000","2100",amount,"loan_in");
-    else if(entry.type==="loan_out")post(entry,entry.description||"Loan repayment","2100","1000",amount,"loan_out");
+   const post=(entry,memo,debitAccount,creditAccount,amount,source,sourceId)=>{if(n(amount)<=0)return;const ref=doc(collection(db,`${base}/journalEntries`));posts.push({ref,data:{date:entry.date,businessId:entry.businessId||null,memo,debitAccount,creditAccount,amount:n(amount),debit:n(amount),credit:n(amount),currency:"USD",originalCurrency:entry.currency||"USD",originalAmount:entry.originalAmount??n(amount),fxToUsd:entry.fxToUsd??1,source:"legacy_cashbook_reconciliation_"+source,sourceId,status:"posted",reconciledFromCashbook:true,createdAt:serverTimestamp(),createdBy:user.uid}});};
+   for(const item of missing){const entry=item.entry,sourceId=item.sourceId,amount=n(entry.amount),credit=entry.paymentMethod==="credit";
+    if(entry.type==="sale"||entry.type==="service"){post(entry,entry.description||"Cashbook "+entry.type,credit?"1100":"1000",entry.type==="sale"?"4000":"4100",amount,"revenue",sourceId);if(entry.type==="sale"&&n(entry.cogs)>0)post(entry,"Cost of goods sold — "+(entry.description||"sale"),"5000","1200",n(entry.cogs),"cogs",sourceId);}
+    else if(entry.type==="expense")post(entry,entry.description||"Cashbook expense","6000",credit?"2000":"1000",amount,"expense",sourceId);
+    else if(entry.type==="stock")post(entry,entry.description||"Cashbook stock purchase","1200",credit?"2000":"1000",amount,"stock",sourceId);
+    else if(entry.type==="receipt")post(entry,entry.description||"Customer receipt","1000","1100",amount,"receipt",sourceId);
+    else if(entry.type==="supplier_payment")post(entry,entry.description||"Supplier payment","2000","1000",amount,"supplier_payment",sourceId);
+    else if(entry.type==="capital")post(entry,entry.description||"Owner capital contribution","1000","3000",amount,"capital",sourceId);
+    else if(entry.type==="withdrawal")post(entry,entry.description||"Owner drawings","3100","1000",amount,"withdrawal",sourceId);
+    else if(entry.type==="loan_in")post(entry,entry.description||"Loan proceeds","1000","2100",amount,"loan_in",sourceId);
+    else if(entry.type==="loan_out")post(entry,entry.description||"Loan repayment","2100","1000",amount,"loan_out",sourceId);
    }
    for(let i=0;i<posts.length;i+=400){const batch=writeBatch(db);posts.slice(i,i+400).forEach(x=>batch.set(x.ref,x.data));await batch.commit();}
    const refreshed=await getDocs(collection(db,`${base}/journalEntries`));journalRows=refreshed.docs.map(d=>({id:d.id,...d.data()}));
