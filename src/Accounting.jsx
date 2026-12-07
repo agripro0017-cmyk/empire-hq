@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from "react";
 import {collection,addDoc,getDocs,serverTimestamp} from "firebase/firestore";
 import {Plus,Download,BookOpen,Scale} from "lucide-react";
 const chart=[
- ["1000","Cash and bank","Asset"],["1100","Accounts receivable","Asset"],["1200","Inventory","Asset"],["1500","Property and equipment","Asset"],["1590","Accumulated depreciation","Contra asset"],["2000","Accounts payable","Liability"],["2100","Loans payable","Liability"],["2200","Taxes payable","Liability"],["3000","Owner capital","Equity"],["3100","Owner drawings","Equity"],["4000","Sales revenue","Income"],["4100","Service revenue","Income"],["5000","Cost of goods sold","Expense"],["6000","Operating expenses","Expense"],["6100","Interest expense","Expense"],["6200","Depreciation expense","Expense"]
+ ["1000","Cash and bank","Asset"],["1100","Accounts receivable","Asset"],["1200","Inventory","Asset"],["1500","Property and equipment","Asset"],["1590","Accumulated depreciation","Contra asset"],["2000","Accounts payable","Liability"],["2100","Loans payable","Liability"],["2200","Taxes payable","Liability"],["3000","Owner capital","Equity"],["3100","Owner drawings","Equity"],["4000","Sales revenue","Income"],["4100","Service revenue","Income"],["4200","Interest income","Income"],["5000","Cost of goods sold","Expense"],["6000","Operating expenses","Expense"],["6100","Interest expense","Expense"],["6200","Depreciation expense","Expense"]
 ];
 const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(n)||0);
 const today=()=>new Date().toISOString().slice(0,10);
@@ -15,7 +15,7 @@ export default function Accounting({user,db,businesses}){
  const balances=useMemo(()=>chart.map(([code,name,type])=>{const debit=journals.filter(j=>j.debitAccount===code).reduce((s,j)=>s+Number(j.amount||0),0),credit=journals.filter(j=>j.creditAccount===code).reduce((s,j)=>s+Number(j.amount||0),0);const normal=["Asset","Expense"].includes(type)?"debit":"credit";return {code,name,type,balance:normal==="debit"?debit-credit:credit-debit,debit,credit};}),[journals]);
  const totalDebit=journals.reduce((s,j)=>s+Number(j.debit||0),0),totalCredit=journals.reduce((s,j)=>s+Number(j.credit||0),0);
  const accountBalance=code=>balances.find(a=>a.code===code)?.balance||0;
- const totalRevenue=accountBalance("4000")+accountBalance("4100");
+ const totalRevenue=accountBalance("4000")+accountBalance("4100")+accountBalance("4200");
  const totalCogs=accountBalance("5000"),totalOperating=accountBalance("6000")+accountBalance("6100")+accountBalance("6200");
  const netProfit=totalRevenue-totalCogs-totalOperating;
  const totalAssets=accountBalance("1000")+accountBalance("1100")+accountBalance("1200")+accountBalance("1500")-accountBalance("1590");
