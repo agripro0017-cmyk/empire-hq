@@ -61,12 +61,13 @@ The agriculture asset register is also seeded with 3 × 585W solar panels, 100m 
 
 ## Accounting automation and limitations
 - Cashbook sales, service revenue, operating expenses, stock purchases, capital contributions, withdrawals and loan receipts create balanced journal entries when recorded.
-- Inventory purchases post to Inventory (debit) and Cash (credit). Inventory sales post revenue and a separate cost-of-goods-sold journal that reduces inventory.
+- Inventory purchases post to Inventory (debit) and Cash (credit). Inventory sales post revenue and a separate cost-of-goods-sold journal that reduces inventory. Wastage/damage and physical stocktakes adjust inventory and post shrinkage or surplus entries.
 - Loan payments can be entered as principal and interest/fees separately. Principal reduces Loans Payable; interest/fees post to Interest Expense.
 - The Accounting screen calculates an income statement and a statement of financial position from posted journals.
 - Existing historical cashbook and stock records created before automatic posting are not back-posted. Enter opening balances only from verified source records and supporting documents.
 - Manual journal entries remain available. The application does not replace review by a qualified accountant or local tax/payroll advice.
-- Loan interest accrual schedules, automated tax/payroll calculations, bank feeds, foreign-exchange rate feeds, consolidated intercompany eliminations, and employee role-based access are not yet enabled. The owner-payment estimate is a planning aid only and is not a substitute for cash reconciliation, tax/legal review or a formal period close.
+- The Investments screen tracks holdings, watchlist candidates, research thesis, risks and manually sourced valuations across USD/ZAR/ZWL/other currencies using a manually entered FX rate. It is not a live market feed, broker integration or personalised investment recommendation.
+- Loan interest accrual schedules, automated tax/payroll calculations, bank feeds, automatic foreign-exchange rate feeds, consolidated intercompany eliminations, and employee role-based access are not yet enabled. The owner-payment estimate is a planning aid only and is not a substitute for cash reconciliation, tax/legal review or a formal period close.
 
 ## Installable app
 The application includes a web app manifest, install icon and service worker for caching the static app shell. Firestore data requires an internet connection; offline form submissions are not queued or synced automatically.
