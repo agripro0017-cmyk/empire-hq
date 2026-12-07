@@ -1,0 +1,60 @@
+# EMPIRE HQ v1.0
+
+A mobile-first business portfolio, cash-flow, stock, customer, goals and reporting tracker built with React + Firebase Authentication + Cloud Firestore.
+
+## 1. Create Firebase project
+1. Open https://console.firebase.google.com/ and create a project named `empire-hq` (or your preferred project ID).
+2. In Project settings, add a **Web app** and copy its Firebase configuration.
+3. Under **Authentication → Sign-in method**, enable **Email/Password**.
+4. Under **Firestore Database**, create a database. Start in production mode.
+5. Open **Firestore → Rules**, paste the contents of `firestore.rules`, and publish.
+6. Copy `.env.example` to `.env` and replace each value with your Web app configuration.
+
+Firebase configuration values are public client configuration, not admin credentials. Never put service-account keys or private server credentials in this app.
+
+## 2. Run locally
+Install Node.js (18+ recommended), then in this folder:
+```bash
+npm install
+npm run dev
+```
+Open the local URL Vite prints.
+
+## 3. Build and deploy
+```bash
+npm run build
+```
+Deploy the `dist` folder to Firebase Hosting:
+```bash
+npm install -g firebase-tools
+firebase login
+firebase init hosting
+# Choose the existing Firebase project; public directory: dist; configure as single-page app: Yes
+firebase deploy
+```
+You can alternatively deploy `dist` to Netlify or another static host. Set the same `VITE_FIREBASE_*` environment variables in the hosting provider before building.
+
+## 4. First use
+Create your owner account in the app. All records are stored below `users/{your-auth-uid}/` in Firestore. Security rules restrict access to that signed-in account. Starter businesses are suggested on first sign-up and can be edited or deleted.
+
+## What the built-in intelligence does
+The Strategy tab uses transparent rules based on recorded data: revenue trends, expenses, estimated operating profit, customer activity, goals, and stock levels. It is not an AI financial adviser and it does not invent missing costs or profit figures. Recommendations improve as you enter more complete records.
+
+## Financial definitions
+- Revenue: money received from sales/services.
+- Cost of goods sold: cost attributable to the products actually sold.
+- Operating expenses: running costs.
+- Gross profit: revenue less cost of goods sold.
+- Estimated operating profit: gross profit less operating expenses.
+- Stock purchases: inventory cash outflow. They are not automatically treated as an expense in profit calculations, avoiding double-counting stock that has not yet sold.
+- Owner withdrawals, capital contributions, and loans are cash movements, not sales revenue.
+
+This is a first release. Back up important records using CSV exports. For multi-user staff access, role-based permissions and audit logs should be added before sharing accounts.
+
+
+## Initial portfolio supplied for this build
+The starter portfolio includes KwaPS LP Gas, Butchery, Liquor Store, Silwane EcoLodge & Campsite (tour organiser), Agriculture & Rabbit Farming, Lekokesh, Taskora Marketplace, and Primary School Mark Schedule.
+
+The agriculture business description carries the opening asset and livestock inventory supplied by the owner: 3 × 585W solar panels, 100m 32mm poly pipe, 2,500L JoJo tank, 1,500W submersible pump, 2 window frames, 2 door frames, 300m fencing, sliding gate, furniture, window glass, hot chips machine, 5kg gas cylinder with 5kg gas, and 4 rabbits (3 female, 1 male; 2 females pregnant). The rabbit supplier balance of US$80 is an opening payable and should be recorded separately from sales revenue and ordinary operating expenses.
+
+Important: business descriptions preserve the supplied opening inventory as notes. A dedicated quantity/value asset register and supplier-payables ledger are recommended next enhancements; do not treat the full purchase value of long-lived assets as daily revenue or automatically expense all asset purchases.
