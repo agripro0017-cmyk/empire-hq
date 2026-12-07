@@ -1,24 +1,45 @@
 import React,{useEffect,useMemo,useState} from "react";
-import {collection,addDoc,getDocs,doc,getDoc,setDoc,serverTimestamp} from "firebase/firestore";
+import {collection,addDoc,getDocs,doc,getDoc,setDoc,serverTimestamp,writeBatch} from "firebase/firestore";
 import {Plus, PiggyBank, Wallet, ShieldCheck, Target, Download} from "lucide-react";
 
 const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(v)||0);
 const n=v=>Number(v)||0;
 const today=()=>new Date().toISOString().slice(0,10);
 const initialSettings={minimumReserve:"",committedExpansion:"",additionalTax:"",otherCommitments:"",futureInvestmentPct:20,houseSavingsPct:20,emergencySavingsPct:20,ownerSalaryPct:40};
-export default function Wealth({user,db}){
+export default function Wealth({user,db,onDataChanged}){
  const base=`users/${user.uid}`;
- const [journals,setJournals]=useState([]),[obligations,setObligations]=useState([]),[payroll,setPayroll]=useState([]),[goals,setGoals]=useState([]),[plans,setPlans]=useState([]),[settings,setSettings]=useState(initialSettings);
+ const [journals,setJournals]=useState([]),[entries,setEntries]=useState([]),[obligations,setObligations]=useState([]),[payroll,setPayroll]=useState([]),[goals,setGoals]=useState([]),[plans,setPlans]=useState([]),[settings,setSettings]=useState(initialSettings);
  const [goalForm,setGoalForm]=useState({name:"",category:"Emergency fund",target:"",current:"",targetDate:"",monthlyContribution:""});
  const [planForm,setPlanForm]=useState({date:today(),amount:"",notes:""});
  const [showGoal,setShowGoal]=useState(false),[showPlan,setShowPlan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  async function refresh(){
-  const [j,o,p,g,pl,s]=await Promise.all([
+  const [j,o,p,g,pl,s,e]=await Promise.all([
    getDocs(collection(db,`${base}/journalEntries`)),getDocs(collection(db,`${base}/obligations`)),
    getDocs(collection(db,`${base}/payroll`)),getDocs(collection(db,`${base}/wealthGoals`)),
-   getDocs(collection(db,`${base}/ownerPayPlans`)),getDoc(doc(db,`${base}/settings`,"wealth"))
+   getDocs(collection(db,`${base}/ownerPayPlans`)),getDoc(doc(db,`${base}/settings`,"wealth")),getDocs(collection(db,`${base}/entries`))
   ]);
-  setJournals(j.docs.map(d=>d.data()));setObligations(o.docs.map(d=>d.data()).filter(x=>!x.archived));
+  const entryRows=e.docs.map(d=>({id:d.id,...d.data()})).filter(x=>!x.archived);
+  let journalRows=j.docs.map(d=>({id:d.id,...d.data()}));
+  const postedSources=new Set(journalRows.map(x=>x.sourceId).filter(Boolean));
+  const missing=entryRows.filter(x=>!x.sourceMovementId&&!x.productId&&!(x.principal!=null&&x.interest!=null)&&!postedSources.has(x.id));
+  if(missing.length){
+   const batch=writeBatch(db);let count=0;
+   const post=(entry,memo,debitAccount,creditAccount,amount,source)=>{if(n(amount)<=0)return;const ref=doc(collection(db,`${base}/journalEntries`));batch.set(ref,{date:entry.date,businessId:entry.businessId||null,memo,debitAccount,creditAccount,amount:n(amount),debit:n(amount),credit:n(amount),currency:"USD",originalCurrency:entry.currency||"USD",originalAmount:entry.originalAmount??n(amount),fxToUsd:entry.fxToUsd??1,source:"legacy_cashbook_reconciliation_"+source,sourceId:entry.id,status:"posted",reconciledFromCashbook:true,createdAt:serverTimestamp(),createdBy:user.uid});count++;};
+   for(const entry of missing){const amount=n(entry.amount),credit=entry.paymentMethod==="credit";
+    if(entry.type==="sale"||entry.type==="service"){post(entry,entry.description||"Cashbook "+entry.type,credit?"1100":"1000",entry.type==="sale"?"4000":"4100",amount,"revenue");if(entry.type==="sale"&&n(entry.cogs)>0)post(entry,"Cost of goods sold — "+(entry.description||"sale"),"5000","1200",n(entry.cogs),"cogs");}
+    else if(entry.type==="expense")post(entry,entry.description||"Cashbook expense","6000",credit?"2000":"1000",amount,"expense");
+    else if(entry.type==="stock")post(entry,entry.description||"Cashbook stock purchase","1200",credit?"2000":"1000",amount,"stock");
+    else if(entry.type==="receipt")post(entry,entry.description||"Customer receipt","1000","1100",amount,"receipt");
+    else if(entry.type==="supplier_payment")post(entry,entry.description||"Supplier payment","2000","1000",amount,"supplier_payment");
+    else if(entry.type==="capital")post(entry,entry.description||"Owner capital contribution","1000","3000",amount,"capital");
+    else if(entry.type==="withdrawal")post(entry,entry.description||"Owner drawings","3100","1000",amount,"withdrawal");
+    else if(entry.type==="loan_in")post(entry,entry.description||"Loan proceeds","1000","2100",amount,"loan_in");
+    else if(entry.type==="loan_out")post(entry,entry.description||"Loan repayment","2100","1000",amount,"loan_out");
+   }
+   if(count)await batch.commit();
+   const refreshed=await getDocs(collection(db,`${base}/journalEntries`));journalRows=refreshed.docs.map(d=>({id:d.id,...d.data()}));
+  }
+  setEntries(entryRows);setJournals(journalRows);setObligations(o.docs.map(d=>d.data()).filter(x=>!x.archived));
   setPayroll(p.docs.map(d=>d.data()).filter(x=>!x.archived));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
   setPlans(pl.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||"")));
   if(s.exists())setSettings({...initialSettings,...s.data()});
