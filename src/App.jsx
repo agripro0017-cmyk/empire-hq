@@ -62,7 +62,7 @@ export default function App(){
           existing.description=item[3];existing.category=item[1];
         }
       }
-      setBusinesses(bs);setEntries(e.docs.map(d=>({id:d.id,...d.data()})));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
+      setBusinesses(bs);setEntries(e.docs.map(d=>({id:d.id,...d.data()})).filter(row=>!row.archived));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
     }catch(err){setError(err.message||"Could not load your records. Check Firestore setup and rules.");}
     setLoading(false);
   }
@@ -71,7 +71,7 @@ export default function App(){
   async function saveBusiness(ev){ev.preventDefault();try{const data={...bizForm,targetMonthly:num(bizForm.targetMonthly)};if(editingBiz){await updateDoc(doc(db,`users/${user.uid}/businesses`,editingBiz),data);setBusinesses(p=>p.map(b=>b.id===editingBiz?{...b,...data}:b));}else{const r=await addDoc(collection(db,`users/${user.uid}/businesses`),{...data,createdAt:serverTimestamp()});setBusinesses(p=>[...p,{...data,id:r.id}]);}setShowBiz(false);setEditingBiz(null);setBizForm(blankBiz);}catch(e){setError(e.message);}}
   async function removeBusiness(id){if(!confirm("Delete this business? Its entries and goals will remain in records but will no longer appear under this business."))return;await deleteDoc(doc(db,`users/${user.uid}/businesses`,id));setBusinesses(p=>p.filter(b=>b.id!==id));}
   async function saveGoal(ev){ev.preventDefault();try{const d={...goalForm,target:num(goalForm.target),createdAt:serverTimestamp()};const r=await addDoc(collection(db,`users/${user.uid}/goals`),d);setGoals(p=>[...p,{...d,id:r.id}]);setShowGoal(false);setGoalForm({businessId:"",label:"",target:"",period:"Monthly",metric:"revenue"});}catch(e){setError(e.message);}}
-  async function removeEntry(id){if(!confirm("Delete this entry?"))return;await deleteDoc(doc(db,`users/${user.uid}/entries`,id));setEntries(p=>p.filter(e=>e.id!==id));}
+  async function removeEntry(id){if(!confirm("Archive this cashbook entry? It will disappear from the cashbook, but its accounting journal and audit history will be retained."))return;try{const base=`users/${user.uid}`;const current=entries.find(e=>e.id===id);await updateDoc(doc(db,`${base}/entries`,id),{archived:true,archivedAt:serverTimestamp(),archivedBy:user.uid});await addDoc(collection(db,`${base}/auditLogs`),{action:"archive",entity:"cashbook_entry",entityId:id,businessId:current?.businessId||null,before:current||null,createdAt:serverTimestamp(),actorUid:user.uid});setEntries(p=>p.filter(e=>e.id!==id));}catch(e){setError(e.message);}}
   const activeBusinesses=businesses.filter(b=>b.status!=="Paused");
   const filtered=selectedBiz==="all"?entries:entries.filter(e=>e.businessId===selectedBiz);
   const currentMonth=filtered.filter(e=>(e.date||"")>=monthStart());
