@@ -31,7 +31,7 @@ export default function Inventory({ user, db, businesses }) {
     const existingBatches=b.docs.map(d=>({id:d.id,...d.data()}));
     const knownBatchIds=new Set(existingBatches.map(x=>x.id));
     const byProduct=new Map();
-    movementRows.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))).forEach(move=>{
+    movementRows.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||((a.createdAt?.seconds||0)-(b.createdAt?.seconds||0))).forEach(move=>{
       if(!byProduct.has(move.productId))byProduct.set(move.productId,[]);
       const lots=byProduct.get(move.productId);
       if(["purchase","opening_stock"].includes(move.type))lots.push({move,remaining:n(move.quantity)});
