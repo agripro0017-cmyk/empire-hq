@@ -190,8 +190,12 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
       await runTransaction(db,async tx=>{
         const ps=await tx.get(productRef);if(!ps.exists())throw new Error("Stock item no longer exists.");const current=ps.data();let quantity=n(current.quantityOnHand);
         if(m.type==="sale"){
-          if(!Array.isArray(m.batchAllocations)||!m.batchAllocations.length)throw new Error("This older sale has no saved batch allocation details. It cannot be safely reversed automatically. Keep it or correct the stock with a stocktake adjustment.");
-          const allocationRefs=m.batchAllocations.map(a=>doc(db,`${base}/stockBatches`,a.batchId));const allocationSnaps=await Promise.all(allocationRefs.map(ref=>tx.get(ref)));allocationSnaps.forEach((snap,i)=>{if(snap.exists())tx.update(allocationRefs[i],{quantityRemaining:n(snap.data().quantityRemaining)+n(m.batchAllocations[i].quantity),updatedAt:serverTimestamp()});});
+          if(Array.isArray(m.batchAllocations)&&m.batchAllocations.length){
+            const allocationRefs=m.batchAllocations.map(a=>doc(db,`${base}/stockBatches`,a.batchId));const allocationSnaps=await Promise.all(allocationRefs.map(ref=>tx.get(ref)));allocationSnaps.forEach((snap,i)=>{if(snap.exists())tx.update(allocationRefs[i],{quantityRemaining:n(snap.data().quantityRemaining)+n(m.batchAllocations[i].quantity),updatedAt:serverTimestamp()});});
+          }else{
+            const restoredQty=Math.abs(n(m.quantity)),restoredBatch=doc(collection(db,`${base}/stockBatches`));
+            tx.set(restoredBatch,{businessId:m.businessId||current.businessId,productId:m.productId,productName:m.productName,quantityPurchased:restoredQty,quantityRemaining:restoredQty,unitCost:n(m.unitCost),sellingPrice:n(m.sellingPrice),totalCost:restoredQty*n(m.unitCost),date:m.date||new Date().toISOString().slice(0,10),note:"Legacy sale quantity restored after deletion; original batch allocation was unavailable",legacyRestored:true,createdAt:serverTimestamp()});
+          }
           quantity+=Math.abs(n(m.quantity));
         }else if(["purchase","opening_stock"].includes(m.type)){
           const batch=linkedBatches[0];if(batch&&n(batch.quantityRemaining)<n(batch.quantityPurchased)-0.000001)throw new Error("Some of this purchase has already been sold or adjusted. Reverse those later movements first.");
