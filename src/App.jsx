@@ -159,7 +159,7 @@ export default function App(){
       {tab==="transactions"&&<><div className="section-intro"><div><h1>Daily cashbook</h1><p className="muted">Record money movements and business activity.</p></div><button className="primary" onClick={()=>{setEntry({...blankEntry,businessId:businesses[0]?.id||""});setShowEntry(true)}}><Plus size={16}/> Record activity</button></div><div className="filter-row"><label>Business<select value={selectedBiz} onChange={e=>setSelectedBiz(e.target.value)}><option value="all">All businesses</option>{businesses.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="outline" onClick={()=>exportCSV(filtered,"empire-hq-transactions.csv")}><FileDown size={16}/> Export CSV</button></div><section className="panel"><EntryTable rows={filtered} businessName={businessName} onDelete={removeEntry}/></section></>}
       {tab==="stock"&&<Inventory user={user} db={db} businesses={businesses}/>}
       {tab==="accounting"&&<Accounting user={user} db={db} businesses={businesses}/>}
-      {tab==="operations"&&<Operations user={user} db={db} businesses={businesses}/>}
+      {tab==="operations"&&<Operations user={user} db={db} businesses={businesses} onEntryAdded={row=>setEntries(p=>[row,...p].sort((a,b)=>b.date.localeCompare(a.date)))}/>}
       {tab==="wealth"&&<Wealth user={user} db={db}/>}
       {tab==="investments"&&<Investments user={user} db={db}/>}
     
