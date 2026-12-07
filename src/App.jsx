@@ -74,7 +74,7 @@ export default function App(){
         getDocs(collection(db,`${base}/farmRecords`)),getDocs(collection(db,`${base}/obligations`))
       ]);
       const hasProduct=(businessId,name)=>productSeed.docs.some(d=>{const x=d.data();return x.businessId===businessId&&String(x.name||"").toLowerCase()===name.toLowerCase();});
-      const hasAsset=name=>assetSeed.docs.some(d=>String(d.data().name||"").toLowerCase()===name.toLowerCase());
+      const hasAsset=(businessId,name)=>assetSeed.docs.some(d=>d.data().businessId===businessId&&String(d.data().name||"").toLowerCase()===name.toLowerCase());
       const hasFarm=item=>farmSeed.docs.some(d=>String(d.data().item||"").toLowerCase()===item.toLowerCase());
       const hasObligation=()=>obligationSeed.docs.some(d=>String(d.data().counterparty||"").toLowerCase()==="rabbit supplier"&&Number(d.data().principal)===80);
       const seeds=[];
@@ -95,7 +95,7 @@ export default function App(){
         ["Hot chips machine","Food equipment","Existing machine; value not supplied"],
         ["5kg gas cylinder and gas","Gas equipment / stock","One 5kg cylinder with 5kg gas supplied"]
       ];
-      if(agri)for(const [name,category,notes] of assetRows){if(!hasAsset(name))seeds.push(addDoc(collection(db,`${base}/assets`),{name,businessId:agri.id,category,purchaseDate:"",cost:0,usefulLife:0,residual:0,condition:"Existing owner-supplied asset",notes:"Opening asset record. No valuation has been assumed. "+notes,openingBalance:true,createdAt:serverTimestamp()}));}
+      if(agri)for(const [name,category,notes] of assetRows){if(!hasAsset(agri.id,name))seeds.push(addDoc(collection(db,`${base}/assets`),{name,businessId:agri.id,category,purchaseDate:"",cost:0,usefulLife:0,residual:0,condition:"Existing owner-supplied asset",notes:"Opening asset record. No valuation has been assumed. "+notes,openingBalance:true,createdAt:serverTimestamp()}));}
       if(agri&&!hasFarm("Rabbits — opening herd"))seeds.push(addDoc(collection(db,`${base}/farmRecords`),{recordType:"livestock",item:"Rabbits — opening herd",businessId:agri.id,quantity:4,unit:"rabbits",recordDate:"",cost:0,revenue:0,notes:"Owner supplied: 3 female, 1 male; 2 females pregnant. No livestock valuation assumed.",openingBalance:true,createdAt:serverTimestamp()}));
       if(agri&&!hasObligation())seeds.push(addDoc(collection(db,`${base}/obligations`),{kind:"supplier payable",counterparty:"Rabbit supplier",businessId:agri.id,principal:80,paid:0,interestRate:0,startDate:"",dueDate:"",installment:0,reference:"Owner-supplied opening balance",notes:"US$80 balance payable to rabbit supplier, as supplied by owner. Confirm invoice and due date.",status:"Open",openingBalance:true,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
       if(seeds.length)await Promise.all(seeds);
