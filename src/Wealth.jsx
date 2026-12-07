@@ -4,7 +4,7 @@ import {Plus, PiggyBank, Wallet, ShieldCheck, Target, Download} from "lucide-rea
 
 const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(v)||0);
 const n=v=>Number(v)||0;
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
 const initialSettings={minimumReserve:"",committedExpansion:"",additionalTax:"",otherCommitments:"",futureInvestmentPct:20,houseSavingsPct:20,emergencySavingsPct:20,ownerSalaryPct:40};
 export default function Wealth({user,db,onDataChanged}){
  const base=`users/${user.uid}`;
