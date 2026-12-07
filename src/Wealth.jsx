@@ -23,8 +23,8 @@ export default function Wealth({user,db,onDataChanged}){
   const postedSources=new Set(journalRows.map(x=>x.sourceId).filter(Boolean));
   const missing=entryRows.filter(x=>!x.sourceMovementId&&!x.productId&&!(x.principal!=null&&x.interest!=null)&&!postedSources.has(x.id));
   if(missing.length){
-   const batch=writeBatch(db);let count=0;
-   const post=(entry,memo,debitAccount,creditAccount,amount,source)=>{if(n(amount)<=0)return;const ref=doc(collection(db,`${base}/journalEntries`));batch.set(ref,{date:entry.date,businessId:entry.businessId||null,memo,debitAccount,creditAccount,amount:n(amount),debit:n(amount),credit:n(amount),currency:"USD",originalCurrency:entry.currency||"USD",originalAmount:entry.originalAmount??n(amount),fxToUsd:entry.fxToUsd??1,source:"legacy_cashbook_reconciliation_"+source,sourceId:entry.id,status:"posted",reconciledFromCashbook:true,createdAt:serverTimestamp(),createdBy:user.uid});count++;};
+   const posts=[];
+   const post=(entry,memo,debitAccount,creditAccount,amount,source)=>{if(n(amount)<=0)return;const ref=doc(collection(db,`${base}/journalEntries`));posts.push({ref,data:{date:entry.date,businessId:entry.businessId||null,memo,debitAccount,creditAccount,amount:n(amount),debit:n(amount),credit:n(amount),currency:"USD",originalCurrency:entry.currency||"USD",originalAmount:entry.originalAmount??n(amount),fxToUsd:entry.fxToUsd??1,source:"legacy_cashbook_reconciliation_"+source,sourceId:entry.id,status:"posted",reconciledFromCashbook:true,createdAt:serverTimestamp(),createdBy:user.uid}});};
    for(const entry of missing){const amount=n(entry.amount),credit=entry.paymentMethod==="credit";
     if(entry.type==="sale"||entry.type==="service"){post(entry,entry.description||"Cashbook "+entry.type,credit?"1100":"1000",entry.type==="sale"?"4000":"4100",amount,"revenue");if(entry.type==="sale"&&n(entry.cogs)>0)post(entry,"Cost of goods sold — "+(entry.description||"sale"),"5000","1200",n(entry.cogs),"cogs");}
     else if(entry.type==="expense")post(entry,entry.description||"Cashbook expense","6000",credit?"2000":"1000",amount,"expense");
@@ -36,7 +36,7 @@ export default function Wealth({user,db,onDataChanged}){
     else if(entry.type==="loan_in")post(entry,entry.description||"Loan proceeds","1000","2100",amount,"loan_in");
     else if(entry.type==="loan_out")post(entry,entry.description||"Loan repayment","2100","1000",amount,"loan_out");
    }
-   if(count)await batch.commit();
+   for(let i=0;i<posts.length;i+=400){const batch=writeBatch(db);posts.slice(i,i+400).forEach(x=>batch.set(x.ref,x.data));await batch.commit();}
    const refreshed=await getDocs(collection(db,`${base}/journalEntries`));journalRows=refreshed.docs.map(d=>({id:d.id,...d.data()}));
   }
   setEntries(entryRows);setJournals(journalRows);setObligations(o.docs.map(d=>d.data()).filter(x=>!x.archived));
