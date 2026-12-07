@@ -1,12 +1,12 @@
 import React,{useEffect,useState} from "react";
-import {collection,doc,getDocs,setDoc,updateDoc,serverTimestamp} from "firebase/firestore";
+import {collection,doc,getDocs,setDoc,updateDoc,serverTimestamp,query,where} from "firebase/firestore";
 import {Copy,UserPlus,Shield,RefreshCw,UserX} from "lucide-react";
 
 const roles=["CFO","COO","HR Manager","Sales Manager","Procurement Officer","Stock Controller","Cashier","Marketing Officer","Remote Worker","General Employee"];
 export default function StaffManagement({user,db,businesses}){
  const [rows,setRows]=useState([]),[invites,setInvites]=useState([]),[email,setEmail]=useState(""),[role,setRole]=useState("General Employee"),[businessIds,setBusinessIds]=useState([]),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const base=`users/${user.uid}`;
- async function refresh(){const [s,i]=await Promise.all([getDocs(collection(db,`${base}/staff`)),getDocs(collection(db,"staffInvites"))]);setRows(s.docs.map(d=>({id:d.id,...d.data()})));setInvites(i.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.ownerUid===user.uid&&x.status==="pending"));}
+ async function refresh(){const [s,i]=await Promise.all([getDocs(collection(db,`${base}/staff`)),getDocs(query(collection(db,"staffInvites"),where("ownerUid","==",user.uid)))]);setRows(s.docs.map(d=>({id:d.id,...d.data()})));setInvites(i.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.ownerUid===user.uid&&x.status==="pending"));}
  useEffect(()=>{refresh().catch(e=>setMessage(e.message));},[user.uid]);
  async function createInvite(e){e.preventDefault();if(!businessIds.length){setMessage("Select at least one business.");return;}setBusy(true);setMessage("");try{const ref=doc(collection(db,"staffInvites"));const names=businesses.filter(b=>businessIds.includes(b.id)).map(b=>({id:b.id,name:b.name}));await setDoc(ref,{ownerUid:user.uid,invitedEmail:email.trim().toLowerCase(),role,businessIds,businessNames:names,status:"pending",createdAt:serverTimestamp(),createdBy:user.uid});setMessage("Invitation created. Copy the invitation code and send it with the employee sign-up instructions.");setEmail("");await refresh();}catch(e){setMessage(e.message);}finally{setBusy(false);}}
  async function deactivate(row){if(!confirm("Revoke this employee's access immediately?"))return;await updateDoc(doc(db,`${base}/staff`,row.id),{active:false,revokedAt:serverTimestamp(),revokedBy:user.uid});await updateDoc(doc(db,"staffDirectory",row.id),{active:false});await refresh();}
