@@ -1,4 +1,4 @@
-name: Validate EMPIRE HQ
+name: Build and package EMPIRE HQ
 on:
   pull_request:
     branches: [main]
@@ -18,3 +18,12 @@ jobs:
         run: npm install
       - name: Build production app
         run: npm run build
+      - name: Package Netlify-ready website
+        run: cd dist && zip -r ../empire-hq-netlify.zip .
+      - name: Upload deployable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: empire-hq-netlify
+          path: empire-hq-netlify.zip
+          if-no-files-found: error
+          retention-days: 30
