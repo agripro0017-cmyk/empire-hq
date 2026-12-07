@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from "react";
-import {collection,addDoc,getDocs,doc,updateDoc,deleteDoc,serverTimestamp,runTransaction} from "firebase/firestore";
+import {collection,addDoc,getDocs,doc,updateDoc,deleteDoc,serverTimestamp,runTransaction,query,where,writeBatch} from "firebase/firestore";
 import {Plus,Download,CheckCircle2,Archive,RefreshCw,Pencil} from "lucide-react";
 
 const modules={
