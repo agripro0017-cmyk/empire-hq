@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDocs, query, orderBy, where, runTransaction, serverTimestamp, updateDoc, addDoc, deleteDoc } from "firebase/firestore";
+import { collection, doc, getDocs, query, orderBy, where, runTransaction, setDoc, serverTimestamp, updateDoc, addDoc, deleteDoc } from "firebase/firestore";
 
 const n = v => Number(v) || 0;
 const usd = v => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
@@ -26,8 +26,29 @@ export default function Inventory({ user, db, businesses }) {
       getDocs(query(collection(db,`${base}/stockMovements`),orderBy("date","desc"))),
       getDocs(collection(db,`${base}/stockBatches`))
     ]);
-    setProducts(p.docs.map(d=>({id:d.id,...d.data()})));
-    setMoves(m.docs.map(d=>({id:d.id,...d.data()})));setBatches(b.docs.map(d=>({id:d.id,...d.data()})));
+    const productRows=p.docs.map(d=>({id:d.id,...d.data()}));
+    const movementRows=m.docs.map(d=>({id:d.id,...d.data()}));
+    const existingBatches=b.docs.map(d=>({id:d.id,...d.data()}));
+    const knownBatchIds=new Set(existingBatches.map(x=>x.id));
+    const byProduct=new Map();
+    movementRows.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))).forEach(move=>{
+      if(!byProduct.has(move.productId))byProduct.set(move.productId,[]);
+      const lots=byProduct.get(move.productId);
+      if(["purchase","opening_stock"].includes(move.type))lots.push({move,remaining:n(move.quantity)});
+      else if(["sale","wastage_damage","stocktake_adjustment","manual_stock_adjustment"].includes(move.type)){let delta=n(move.quantity);if(delta<0){let take=-delta;for(const lot of lots){if(take<=0)break;const used=Math.min(take,lot.remaining);lot.remaining-=used;take-=used;}}else if(delta>0)lots.push({move,remaining:delta});}
+    });
+    const migrated=[];
+    for(const [productId,lots] of byProduct.entries()){
+      const product=productRows.find(x=>x.id===productId);
+      for(const lot of lots){
+        const move=lot.move;
+        if(knownBatchIds.has(move.id)||move.batchId||!["purchase","opening_stock"].includes(move.type))continue;
+        const batch={businessId:move.businessId||product?.businessId||"",productId,productName:move.productName||product?.name||"Stock item",quantityPurchased:Math.max(0,n(move.quantity)),quantityRemaining:Math.max(0,lot.remaining),unitCost:n(move.unitCost)||n(product?.averageCost),sellingPrice:n(move.sellingPrice)||n(product?.sellingPrice),totalCost:n(move.totalCost)||Math.max(0,n(move.quantity))*n(move.unitCost),date:move.date||"",counterparty:move.counterparty||"",note:move.note||"Migrated from existing stock history",legacyMigrated:true,createdAt:serverTimestamp()};
+        await setDoc(doc(db,"users/"+user.uid+"/stockBatches/"+move.id),batch);
+        migrated.push({id:move.id,...batch});knownBatchIds.add(move.id);
+      }
+    }
+    setProducts(productRows);setMoves(movementRows);setBatches([...existingBatches,...migrated]);
   }
   useEffect(()=>{refresh().catch(e=>setError(e.message));},[user.uid]);
   const visible=products.filter(p=>(showArchived||p.active!==false)&&(businessId==="all"||p.businessId===businessId)); const batchStats=p=>{const bs=batches.filter(b=>b.productId===p.id&&n(b.quantityRemaining)>0);const batchQty=bs.reduce((a,x)=>a+n(x.quantityRemaining),0);const legacyQty=Math.max(0,n(p.quantityOnHand)-batchQty);const retail=bs.reduce((a,x)=>a+n(x.quantityRemaining)*n(x.sellingPrice),0)+legacyQty*n(p.sellingPrice);const cost=bs.reduce((a,x)=>a+n(x.quantityRemaining)*n(x.unitCost),0)+legacyQty*n(p.averageCost);return {retail,cost,potentialProfit:retail-cost,batches:bs.length};};
