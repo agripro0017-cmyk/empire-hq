@@ -1,11 +1,11 @@
 import React,{useEffect,useMemo,useState} from "react";
 import {collection,getDocs} from "firebase/firestore";
-import {AlertTriangle,CalendarClock,Package,ClipboardList,FileCheck,ShoppingCart,ShieldAlert} from "lucide-react";
+import {AlertTriangle,CalendarClock,Package,ClipboardList,FileCheck,ShoppingCart,ShieldAlert,TrendingUp} from "lucide-react";
 const n=v=>Number(v)||0;
 const today=()=>new Date().toISOString().slice(0,10);
 const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
 export default function CEOBriefing({user,db,businesses,onNavigate}){
- const [data,setData]=useState({obligations:[],products:[],tasks:[],compliance:[],purchaseOrders:[],risks:[],payroll:[],bookings:[]});
+ const [data,setData]=useState({obligations:[],products:[],tasks:[],compliance:[],purchaseOrders:[],risks:[],payroll:[],bookings:[],investments:[]});
  const [error,setError]=useState("");
  useEffect(()=>{let live=true;async function load(){try{const names=Object.keys(data);const rows=await Promise.all(names.map(async name=>{const s=await getDocs(collection(db,`users/${user.uid}/${name}`));return [name,s.docs.map(d=>({id:d.id,...d.data()})).filter(x=>!x.archived)];}));if(live)setData(Object.fromEntries(rows));}catch(e){if(live)setError(e.message);}}load();return()=>{live=false;};},[user.uid]);
  const businessName=id=>businesses.find(b=>b.id===id)?.name||"Unassigned business";
@@ -20,6 +20,7 @@ export default function CEOBriefing({user,db,businesses,onNavigate}){
   data.risks.filter(x=>n(x.likelihood)*n(x.impact)>=15&&!["closed","resolved"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"high",icon:ShieldAlert,title:"High risk: "+x.title,detail:businessName(x.businessId)+" · Score "+n(x.likelihood)*n(x.impact)+"/25",tab:"operations"}));
   data.purchaseOrders.filter(x=>!["completed","delivered","cancelled","rejected"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"medium",icon:ShoppingCart,title:"Open procurement: "+(x.reference||x.supplier||"Purchase request"),detail:businessName(x.businessId)+" · "+money(x.estimatedCost),tab:"operations"}));
   data.payroll.filter(x=>!["paid","complete","completed"].includes(String(x.status||"").toLowerCase())).forEach(x=>out.push({level:"medium",icon:CalendarClock,title:"Payroll not marked paid: "+(x.employee||"Employee"),detail:businessName(x.businessId)+" · "+money(x.net),tab:"operations"}));
+  const staleCutoff=new Date(Date.now()-30*86400000).toISOString().slice(0,10);data.investments.filter(x=>x.status==="Held"&&(!x.valuationDate||x.valuationDate<staleCutoff)).forEach(x=>out.push({level:"medium",icon:TrendingUp,title:"Investment valuation is stale: "+x.name,detail:"Last recorded "+(x.valuationDate||"no valuation date")+" · Update source and price",tab:"investments"}));
   return out.sort((a,b)=>(a.level==="high"?0:1)-(b.level==="high"?0:1));
  },[data,businesses]);
  const counts={obligations:data.obligations.filter(x=>x.dueDate&&x.dueDate<=dueDate&&Math.max(0,n(x.principal)-n(x.paid))>0).length,lowStock:data.products.filter(x=>n(x.reorderLevel)>0&&n(x.quantityOnHand)<=n(x.reorderLevel)).length,overdueTasks:data.tasks.filter(x=>x.dueDate&&x.dueDate<today()&&!["completed","closed"].includes(String(x.status||"").toLowerCase())).length,highRisks:data.risks.filter(x=>n(x.likelihood)*n(x.impact)>=15&&!["closed","resolved"].includes(String(x.status||"").toLowerCase())).length};
