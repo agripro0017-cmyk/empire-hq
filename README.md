@@ -1,6 +1,6 @@
 # EMPIRE HQ v1.0
 
-A mobile-first business portfolio, cash-flow, stock, customer, goals and reporting tracker built with React + Firebase Authentication + Cloud Firestore.
+A mobile-first multi-venture owner command centre built with React, Firebase Authentication and Cloud Firestore. It includes a cashbook, inventory ledger, double-entry journal, ledger-based financial statements, operating registers, and owner data exports.
 
 ## 1. Create Firebase project
 1. Open https://console.firebase.google.com/ and create a project named `empire-hq` (or your preferred project ID).
@@ -49,7 +49,7 @@ The Strategy tab uses transparent rules based on recorded data: revenue trends, 
 - Stock purchases: inventory cash outflow. They are not automatically treated as an expense in profit calculations, avoiding double-counting stock that has not yet sold.
 - Owner withdrawals, capital contributions, and loans are cash movements, not sales revenue.
 
-This is a first release. Back up important records using CSV exports. For multi-user staff access, role-based permissions and audit logs should be added before sharing accounts.
+The current release is owner-only. Firestore rules restrict every workspace record to its authenticated owner. Do not share the owner login with staff. Staff accounts, business-scoped roles, approvals and employee access history are not enabled; they require a separate security-reviewed release before employees can access the workspace. Cashbook archiving writes an audit record and keeps posted journals. The Reports screen includes a full JSON workspace backup as well as CSV exports.
 
 
 ## Initial portfolio supplied for this build
@@ -58,3 +58,16 @@ The starter portfolio includes KwaPS LP Gas, Butchery, Liquor Store, Silwane Eco
 The agriculture business description carries the opening asset and livestock inventory supplied by the owner: 3 × 585W solar panels, 100m 32mm poly pipe, 2,500L JoJo tank, 1,500W submersible pump, 2 window frames, 2 door frames, 300m fencing, sliding gate, furniture, window glass, hot chips machine, 5kg gas cylinder with 5kg gas, and 4 rabbits (3 female, 1 male; 2 females pregnant). The rabbit supplier balance of US$80 is an opening payable and should be recorded separately from sales revenue and ordinary operating expenses.
 
 Important: business descriptions preserve the supplied opening inventory as notes. A dedicated quantity/value asset register and supplier-payables ledger are recommended next enhancements; do not treat the full purchase value of long-lived assets as daily revenue or automatically expense all asset purchases.
+
+
+## Accounting automation and limitations
+- Cashbook sales, service revenue, operating expenses, stock purchases, capital contributions, withdrawals and loan receipts create balanced journal entries when recorded.
+- Inventory purchases post to Inventory (debit) and Cash (credit). Inventory sales post revenue and a separate cost-of-goods-sold journal that reduces inventory.
+- Loan payments can be entered as principal and interest/fees separately. Principal reduces Loans Payable; interest/fees post to Interest Expense.
+- The Accounting screen calculates an income statement and a statement of financial position from posted journals.
+- Existing historical cashbook and stock records created before automatic posting are not back-posted. Enter opening balances only from verified source records and supporting documents.
+- Manual journal entries remain available. The application does not replace review by a qualified accountant or local tax/payroll advice.
+- Loan interest accrual schedules, automated tax/payroll calculations, bank feeds, foreign-exchange rate feeds, consolidated intercompany eliminations, and employee role-based access are not yet enabled.
+
+## Installable app
+The application includes a web app manifest, install icon and service worker for caching the static app shell. Firestore data requires an internet connection; offline form submissions are not queued or synced automatically.
