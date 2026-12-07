@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDocs, query, orderBy, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
+import { collection, doc, getDocs, query, orderBy, runTransaction, serverTimestamp, updateDoc, addDoc } from "firebase/firestore";
 
 const n = v => Number(v) || 0;
 const usd = v => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
