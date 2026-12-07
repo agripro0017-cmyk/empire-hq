@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDocs, query, orderBy, where, runTransaction, setDoc, serverTimestamp, updateDoc, addDoc, deleteDoc } from "firebase/firestore";
+import { collection, doc, getDocs, query, orderBy, where, runTransaction, setDoc, serverTimestamp, updateDoc, addDoc, deleteDoc, writeBatch } from "firebase/firestore";
 
 const n = v => Number(v) || 0;
 const usd = v => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
@@ -170,7 +170,7 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
     try{
       const linkedMoveIds=new Set(history.map(m=>m.id));
       const linkedJournalDocs=relatedJournals.docs.filter(d=>linkedMoveIds.has(d.data().sourceId));
-      const linkedEntryDocs=relatedEntries.docs.filter(d=>linkedMoveIds.has(d.data().sourceMovementId));
+      const linkedEntryDocs=relatedEntries.docs;
       const docs=[...history.map(m=>doc(db,`${base}/stockMovements`,m.id)),...relatedBatches.map(b=>doc(db,`${base}/stockBatches`,b.id)),...linkedJournalDocs.map(d=>d.ref),...linkedEntryDocs.map(d=>d.ref),doc(db,`${base}/products`,p.id)];
       for(let i=0;i<docs.length;i+=400){const batch=writeBatch(db);docs.slice(i,i+400).forEach(ref=>batch.delete(ref));await batch.commit();}
       await addDoc(collection(db,`${base}/auditLogs`),{action:"stock_item_cascade_delete",entity:"products",entityId:p.id,businessId:p.businessId,deletedMovementIds:history.map(m=>m.id),deletedBatchIds:relatedBatches.map(b=>b.id),deletedJournalCount:linkedJournalDocs.length,deletedCashbookCount:linkedEntryDocs.length,actorUid:user.uid,createdAt:serverTimestamp()});
