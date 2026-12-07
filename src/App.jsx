@@ -122,7 +122,7 @@ export default function App(){
   async function saveGoal(ev){ev.preventDefault();try{const d={...goalForm,target:num(goalForm.target),createdAt:serverTimestamp()};const r=await addDoc(collection(db,`users/${user.uid}/goals`),d);setGoals(p=>[...p,{...d,id:r.id}]);setShowGoal(false);setGoalForm({businessId:"",label:"",target:"",period:"Monthly",metric:"revenue"});}catch(e){setError(e.message);}}
   async function removeEntry(id){
     const base="users/"+user.uid,current=entries.find(e=>e.id===id);
-    if(current?.sourceMovementId){setError("This cashbook entry belongs to an inventory movement. Delete it from Inventory → Stock movement history so stock and accounting are reversed together.");return;}
+    if(current?.sourceMovementId){setError("This cashbook entry belongs to an inventory movement. Delete it from Inventory → Stock movement history so stock and accounting are reversed together.");return;}if(current?.paymentId){setError("This cashbook entry belongs to a loan payment. Delete the payment from Operations → Loans & payables so the obligation and journals stay connected.");return;}
     if(!confirm("Permanently delete this cashbook entry and its linked journal postings? This cannot be undone."))return;
     try{
       const linked=await getDocs(query(collection(db,base+"/journalEntries"),where("sourceId","==",id)));
