@@ -1,0 +1,96 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { collection, doc, getDocs, query, orderBy, runTransaction, serverTimestamp } from "firebase/firestore";
+
+const n = v => Number(v) || 0;
+const usd = v => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
+
+export default function Inventory({ user, db, businesses }) {
+  const [products,setProducts]=useState([]);
+  const [moves,setMoves]=useState([]);
+  const [businessId,setBusinessId]=useState("all");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const [showProduct,setShowProduct]=useState(false);
+  const [showMovement,setShowMovement]=useState(false);
+  const [mode,setMode]=useState("purchase");
+  const [productForm,setProductForm]=useState({name:"",sku:"",unit:"units",reorderLevel:""});
+  const [movement,setMovement]=useState({productId:"",quantity:"",unitCost:"",unitPrice:"",note:""});
+  const base = `users/${user.uid}`;
+
+  async function refresh(){
+    const [p,m]=await Promise.all([
+      getDocs(query(collection(db,`${base}/products`),orderBy("name"))),
+      getDocs(query(collection(db,`${base}/stockMovements`),orderBy("date","desc")))
+    ]);
+    setProducts(p.docs.map(d=>({id:d.id,...d.data()})));
+    setMoves(m.docs.map(d=>({id:d.id,...d.data()})));
+  }
+  useEffect(()=>{refresh().catch(e=>setError(e.message));},[user.uid]);
+  const visible=products.filter(p=>businessId==="all"||p.businessId===businessId);
+  const visibleMoves=moves.filter(m=>businessId==="all"||m.businessId===businessId);
+  const totalValue=visible.reduce((s,p)=>s+n(p.quantityOnHand)*n(p.averageCost),0);
+  const low=visible.filter(p=>n(p.quantityOnHand)<=n(p.reorderLevel));
+  const fmtDate=v=>v?.toDate?v.toDate().toLocaleDateString():v||"—";
+
+  async function addProduct(e){
+    e.preventDefault();setBusy(true);setError("");setMessage("");
+    try{
+      const business=businessId==="all"?businesses[0]?.id:businessId;
+      if(!business)throw new Error("Add a business before creating stock items.");
+      await runTransaction(db,async tx=>{
+        const ref=doc(collection(db,`${base}/products`));
+        tx.set(ref,{businessId:business,name:productForm.name.trim(),sku:productForm.sku.trim(),unit:productForm.unit.trim()||"units",reorderLevel:n(productForm.reorderLevel),quantityOnHand:0,averageCost:0,active:true,createdAt:serverTimestamp()});
+      });
+      setProductForm({name:"",sku:"",unit:"units",reorderLevel:""});setShowProduct(false);setMessage("Stock item created. Record an opening purchase to add stock.");await refresh();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+
+  async function saveMovement(e){
+    e.preventDefault();setBusy(true);setError("");setMessage("");
+    try{
+      const qty=n(movement.quantity);
+      if(!movement.productId||qty<=0)throw new Error("Choose an item and enter a quantity greater than zero.");
+      const productRef=doc(db,`${base}/products/${movement.productId}`);
+      const moveRef=doc(collection(db,`${base}/stockMovements`));
+      const entryRef=doc(collection(db,`${base}/entries`));
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(productRef);
+        if(!snap.exists())throw new Error("This stock item no longer exists.");
+        const p=snap.data();
+        if(mode==="purchase"){
+          const unitCost=n(movement.unitCost);
+          if(unitCost<=0)throw new Error("Enter the purchase cost per unit.");
+          const oldQty=n(p.quantityOnHand), oldValue=oldQty*n(p.averageCost), newQty=oldQty+qty;
+          const newAverage=(oldValue+qty*unitCost)/newQty;
+          tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",quantity:qty,unitCost,totalCost:qty*unitCost,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          tx.set(entryRef,{businessId:p.businessId,type:"stock",amount:qty*unitCost,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:new Date().toISOString().slice(0,10),createdAt:serverTimestamp()});
+        }else{
+          const onHand=n(p.quantityOnHand);
+          if(qty>onHand)throw new Error("Insufficient stock. Available: "+onHand+" "+p.unit+".");
+          const unitPrice=n(movement.unitPrice);
+          if(unitPrice<=0)throw new Error("Enter the selling price per unit.");
+          const cogs=qty*n(p.averageCost), revenue=qty*unitPrice;
+          tx.update(productRef,{quantityOnHand:onHand-qty,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"sale",quantity:-qty,unitCost:n(p.averageCost),totalCost:cogs,sellingPrice:unitPrice,totalRevenue:revenue,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          tx.set(entryRef,{businessId:p.businessId,type:"sale",amount:revenue,cogs,units:qty,unit:p.unit,productId:movement.productId,description:"Stock sale: "+p.name+(movement.note?" — "+movement.note:""),date:new Date().toISOString().slice(0,10),createdAt:serverTimestamp()});
+        }
+      });
+      setShowMovement(false);setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:""});setMessage(mode==="purchase"?"Purchase recorded and weighted-average cost recalculated.":"Sale recorded, stock deducted and cost of goods sold calculated.");await refresh();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+
+  const movementProduct=products.find(p=>p.id===movement.productId);
+  return <div>
+    <div className="section-intro"><div><h1>Inventory ledger</h1><p className="muted">Item-level stock, weighted-average costing and linked sales records.</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="outline" onClick={()=>{setMode("purchase");setShowMovement(true)}}>Record purchase</button><button className="primary" onClick={()=>{setMode("sale");setShowMovement(true)}}>Record sale</button></div></div>
+    {error&&<div className="notice error" style={{margin:"0 0 12px"}}>{error}<button onClick={()=>setError("")}>Dismiss</button></div>}
+    {message&&<div className="notice" style={{margin:"0 0 12px",background:"#e7f3e9",color:"#285b3b"}}>{message}<button onClick={()=>setMessage("")}>Dismiss</button></div>}
+    <div className="filter-row"><label>Business<select value={businessId} onChange={e=>setBusinessId(e.target.value)}><option value="all">All businesses</option>{businesses.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="outline" onClick={()=>setShowProduct(true)}>+ Add stock item</button></div>
+    <div className="stats-grid"><div className="stat-card"><div className="stat-top">Stock items</div><strong>{visible.length}</strong><small>Registered products</small></div><div className="stat-card"><div className="stat-top">Inventory value</div><strong>{usd(totalValue)}</strong><small>On-hand quantity × average cost</small></div><div className="stat-card"><div className="stat-top">Low-stock alerts</div><strong>{low.length}</strong><small>At or below reorder level</small></div><div className="stat-card"><div className="stat-top">Stock movements</div><strong>{visibleMoves.length}</strong><small>Purchases and sales recorded</small></div></div>
+    <section className="panel"><div className="panel-head"><div><h3>Current stock</h3><p className="muted">Weighted-average cost updates when purchases are recorded.</p></div></div><div className="table-wrap"><table><thead><tr><th>Item</th><th>Business</th><th>SKU</th><th>On hand</th><th>Average cost</th><th>Stock value</th><th>Reorder at</th><th>Status</th></tr></thead><tbody>{visible.map(p=><tr key={p.id}><td><b>{p.name}</b></td><td>{businesses.find(b=>b.id===p.businessId)?.name||"—"}</td><td>{p.sku||"—"}</td><td>{n(p.quantityOnHand)} {p.unit}</td><td>{usd(p.averageCost)}</td><td>{usd(n(p.quantityOnHand)*n(p.averageCost))}</td><td>{n(p.reorderLevel)}</td><td>{n(p.quantityOnHand)<=n(p.reorderLevel)?<span className="type-pill">LOW STOCK</span>:"In stock"}</td></tr>)}</tbody></table>{!visible.length&&<div className="empty">No stock items yet. Add a product, then record its opening purchase.</div>}</div></section>
+    <section className="panel"><div className="panel-head"><div><h3>Stock movement history</h3><p className="muted">A traceable record of purchases and sales. Movements are not silently overwritten.</p></div></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Item</th><th>Type</th><th>Quantity</th><th>Unit cost</th><th>Movement value</th><th>Note</th></tr></thead><tbody>{visibleMoves.slice(0,100).map(m=><tr key={m.id}><td>{fmtDate(m.date)}</td><td>{m.productName}</td><td>{m.type}</td><td>{m.quantity}</td><td>{usd(m.unitCost)}</td><td>{usd(m.type==="sale"?m.totalRevenue:m.totalCost)}</td><td>{m.note||"—"}</td></tr>)}</tbody></table>{!visibleMoves.length&&<div className="empty">No stock movements recorded yet.</div>}</div></section>
+    {showProduct&&<div className="modal-backdrop"><div className="modal"><div className="modal-head"><h2>Add stock item</h2><button className="icon-btn" onClick={()=>setShowProduct(false)}>×</button></div><form className="stack" onSubmit={addProduct}><label>Item name<input required value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="e.g. Russian sausages"/></label><div className="form-grid"><label>SKU / code<input value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})}/></label><label>Unit<input required value={productForm.unit} onChange={e=>setProductForm({...productForm,unit:e.target.value})} placeholder="bottles, kg, units"/></label></div><label>Alert when stock reaches<input type="number" min="0" step="0.01" value={productForm.reorderLevel} onChange={e=>setProductForm({...productForm,reorderLevel:e.target.value})}/></label><p className="muted">Business: {businesses.find(b=>b.id===(businessId==="all"?businesses[0]?.id:businessId))?.name||"First business"}</p><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowProduct(false)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Create item"}</button></div></form></div></div>}
+    {showMovement&&<div className="modal-backdrop"><div className="modal"><div className="modal-head"><h2>{mode==="purchase"?"Record stock purchase":"Record stock sale"}</h2><button className="icon-btn" onClick={()=>setShowMovement(false)}>×</button></div><form className="stack" onSubmit={saveMovement}><label>Stock item<select required value={movement.productId} onChange={e=>setMovement({...movement,productId:e.target.value})}><option value="">Choose item</option>{visible.map(p=><option key={p.id} value={p.id}>{p.name} — {n(p.quantityOnHand)} {p.unit} available</option>)}</select></label>{movementProduct&&<p className="muted">Available: {n(movementProduct.quantityOnHand)} {movementProduct.unit} · Average cost: {usd(movementProduct.averageCost)}</p>}<label>Quantity<input type="number" min="0.001" step="0.001" required value={movement.quantity} onChange={e=>setMovement({...movement,quantity:e.target.value})}/></label>{mode==="purchase"?<label>Purchase cost per unit (USD)<input type="number" min="0.001" step="0.001" required value={movement.unitCost} onChange={e=>setMovement({...movement,unitCost:e.target.value})}/></label>:<label>Selling price per unit (USD)<input type="number" min="0.001" step="0.001" required value={movement.unitPrice} onChange={e=>setMovement({...movement,unitPrice:e.target.value})}/></label>}<label>Note / supplier / customer<input value={movement.note} onChange={e=>setMovement({...movement,note:e.target.value})}/></label><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowMovement(false)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Save "+mode}</button></div></form></div></div>}
+  </div>;
+}
