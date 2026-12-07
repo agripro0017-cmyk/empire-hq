@@ -1,0 +1,126 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { collection, doc, getDocs, query, orderBy, runTransaction, serverTimestamp } from "firebase/firestore";
+
+const n = v => Number(v) || 0;
+const usd = v => new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n(v));
+
+export default function Inventory({ user, db, businesses }) {
+  const [products,setProducts]=useState([]);
+  const [moves,setMoves]=useState([]);
+  const [businessId,setBusinessId]=useState("all");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const [showProduct,setShowProduct]=useState(false);
+  const [showMovement,setShowMovement]=useState(false);
+  const [mode,setMode]=useState("purchase");
+  const [productForm,setProductForm]=useState({businessId:"",name:"",sku:"",unit:"units",reorderLevel:""});
+  const [movement,setMovement]=useState({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:"",currency:"USD",fxToUsd:"1"});
+  const base = `users/${user.uid}`;
+
+  async function refresh(){
+    const [p,m]=await Promise.all([
+      getDocs(query(collection(db,`${base}/products`),orderBy("name"))),
+      getDocs(query(collection(db,`${base}/stockMovements`),orderBy("date","desc")))
+    ]);
+    setProducts(p.docs.map(d=>({id:d.id,...d.data()})));
+    setMoves(m.docs.map(d=>({id:d.id,...d.data()})));
+  }
+  useEffect(()=>{refresh().catch(e=>setError(e.message));},[user.uid]);
+  const visible=products.filter(p=>businessId==="all"||p.businessId===businessId);
+  const visibleMoves=moves.filter(m=>businessId==="all"||m.businessId===businessId);
+  const totalValue=visible.reduce((s,p)=>s+n(p.quantityOnHand)*n(p.averageCost),0);
+  const low=visible.filter(p=>n(p.quantityOnHand)<=n(p.reorderLevel));
+  const fmtDate=v=>v?.toDate?v.toDate().toLocaleDateString():v||"—";
+
+  async function addProduct(e){
+    e.preventDefault();setBusy(true);setError("");setMessage("");
+    try{
+      const business=productForm.businessId||(businessId==="all"?"":businessId);
+      if(!business)throw new Error("Add a business before creating stock items.");
+      await runTransaction(db,async tx=>{
+        const ref=doc(collection(db,`${base}/products`)),auditRef=doc(collection(db,`${base}/auditLogs`));
+        tx.set(ref,{businessId:business,name:productForm.name.trim(),sku:productForm.sku.trim(),unit:productForm.unit.trim()||"units",reorderLevel:n(productForm.reorderLevel),quantityOnHand:0,averageCost:0,active:true,createdAt:serverTimestamp()});
+        tx.set(auditRef,{action:"stock_item_create",entity:"products",entityId:ref.id,businessId:business,actorUid:user.uid,createdAt:serverTimestamp()});
+      });
+      setProductForm({businessId:"",name:"",sku:"",unit:"units",reorderLevel:""});setShowProduct(false);setMessage("Stock item created. Record an opening purchase to add stock.");await refresh();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+
+  async function saveMovement(e){
+    e.preventDefault();setBusy(true);setError("");setMessage("");
+    try{
+      const qty=n(movement.quantity),currency=movement.currency||"USD",fxToUsd=currency==="USD"?1:n(movement.fxToUsd);
+      if(["purchase","sale"].includes(mode)&&(!Number.isFinite(fxToUsd)||fxToUsd<=0))throw new Error("Enter a positive USD exchange rate for this currency.");
+      if(!movement.productId||(mode==="stocktake"?qty<0:qty<=0))throw new Error(mode==="stocktake"?"Choose an item and enter a physical count of zero or more.":"Choose an item and enter a quantity greater than zero.");
+      if(["purchase","sale"].includes(mode)&&movement.paymentMethod==="credit"&&!String(movement.counterparty||"").trim())throw new Error(mode==="purchase"?"Enter the supplier for a credit purchase.":"Enter the customer for a credit sale.");
+      const productRef=doc(db,`${base}/products/${movement.productId}`);
+      const moveRef=doc(collection(db,`${base}/stockMovements`));
+      const entryRef=doc(collection(db,`${base}/entries`));
+      const purchaseJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const saleJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const cogsJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const auditRef=doc(collection(db,`${base}/auditLogs`));
+      await runTransaction(db,async tx=>{
+        const snap=await tx.get(productRef);
+        if(!snap.exists())throw new Error("This stock item no longer exists.");
+        const p=snap.data();
+        if(mode==="purchase"){
+          const originalUnitCost=n(movement.unitCost),unitCost=originalUnitCost*fxToUsd;
+          if(originalUnitCost<=0)throw new Error("Enter the purchase cost per unit.");
+          const oldQty=n(p.quantityOnHand), oldValue=oldQty*n(p.averageCost), newQty=oldQty+qty;
+          const newAverage=(oldValue+qty*unitCost)/newQty;
+          tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",quantity:qty,unitCost,totalCost:qty*unitCost,originalUnitCost,currency,fxToUsd,paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          const transactionDate=new Date().toISOString().slice(0,10);
+          tx.set(entryRef,{businessId:p.businessId,type:"stock",paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",amount:qty*unitCost,originalAmount:qty*originalUnitCost,currency,fxToUsd,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
+          tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory purchase: "+p.name+(movement.counterparty?" — "+movement.counterparty:""), debitAccount:"1200",creditAccount:movement.paymentMethod==="credit"?"2000":"1000",amount:qty*unitCost,debit:qty*unitCost,credit:qty*unitCost,currency:"USD",originalCurrency:currency,originalAmount:qty*originalUnitCost,fxToUsd,source:"inventory_purchase",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+        }else if(mode==="sale"){
+          const onHand=n(p.quantityOnHand);
+          if(qty>onHand)throw new Error("Insufficient stock. Available: "+onHand+" "+p.unit+".");
+          const originalUnitPrice=n(movement.unitPrice),unitPrice=originalUnitPrice*fxToUsd;
+          if(originalUnitPrice<=0)throw new Error("Enter the selling price per unit.");
+          const cogs=qty*n(p.averageCost), revenue=qty*unitPrice;
+          tx.update(productRef,{quantityOnHand:onHand-qty,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"sale",quantity:-qty,unitCost:n(p.averageCost),totalCost:cogs,sellingPrice:unitPrice,originalUnitPrice,currency,fxToUsd,totalRevenue:revenue,paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          const transactionDate=new Date().toISOString().slice(0,10);
+          tx.set(entryRef,{businessId:p.businessId,type:"sale",paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",amount:revenue,originalAmount:qty*originalUnitPrice,currency,fxToUsd,cogs,units:qty,unit:p.unit,productId:movement.productId,description:"Stock sale: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
+          tx.set(saleJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory sale: "+p.name+(movement.counterparty?" — "+movement.counterparty:""), debitAccount:movement.paymentMethod==="credit"?"1100":"1000",creditAccount:"4000",amount:revenue,debit:revenue,credit:revenue,currency:"USD",originalCurrency:currency,originalAmount:revenue/fxToUsd,fxToUsd,source:"inventory_sale",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+          tx.set(cogsJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Cost of goods sold: "+p.name, debitAccount:"5000",creditAccount:"1200",amount:cogs,debit:cogs,credit:cogs,currency:"USD",originalCurrency:"USD",originalAmount:cogs,fxToUsd:1,source:"inventory_cogs",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+        }else if(mode==="waste"){
+          const onHand=n(p.quantityOnHand);
+          if(qty>onHand)throw new Error("Wastage / damage quantity exceeds available stock.");
+          const writeOff=qty*n(p.averageCost),transactionDate=new Date().toISOString().slice(0,10);
+          tx.update(productRef,{quantityOnHand:onHand-qty,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"wastage_damage",quantity:-qty,unitCost:n(p.averageCost),totalCost:writeOff,date:transactionDate,note:movement.note,createdAt:serverTimestamp()});
+          tx.set(entryRef,{businessId:p.businessId,type:"adjustment",amount:writeOff,units:qty,unit:p.unit,productId:movement.productId,description:"Stock write-off: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
+          if(writeOff>0)tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory wastage / damage: "+p.name,debitAccount:"6000",creditAccount:"1200",amount:writeOff,debit:writeOff,credit:writeOff,currency:"USD",source:"inventory_writeoff",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+        }else{
+          const onHand=n(p.quantityOnHand),difference=qty-onHand;
+          if(Math.abs(difference)<0.000001)throw new Error("The physical count matches the system quantity; no adjustment is needed.");
+          const adjustmentValue=Math.abs(difference)*n(p.averageCost),transactionDate=new Date().toISOString().slice(0,10);
+          tx.update(productRef,{quantityOnHand:qty,updatedAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"stocktake_adjustment",quantity:difference,unitCost:n(p.averageCost),totalCost:adjustmentValue,date:transactionDate,note:movement.note,createdAt:serverTimestamp()});
+          if(difference<0){tx.set(entryRef,{businessId:p.businessId,type:"adjustment",amount:adjustmentValue,units:-difference,unit:p.unit,productId:movement.productId,description:"Stocktake shortage: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});if(adjustmentValue>0)tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Stocktake shortage: "+p.name,debitAccount:"6300",creditAccount:"1200",amount:adjustmentValue,debit:adjustmentValue,credit:adjustmentValue,currency:"USD",source:"inventory_stocktake_shortage",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});}
+          else if(adjustmentValue>0)tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Stocktake surplus: "+p.name,debitAccount:"1200",creditAccount:"4900",amount:adjustmentValue,debit:adjustmentValue,credit:adjustmentValue,currency:"USD",source:"inventory_stocktake_surplus",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
+        }
+        tx.set(auditRef,{action:mode==="purchase"?"stock_purchase":mode==="sale"?"stock_sale":mode==="waste"?"stock_writeoff":"stocktake",entity:"stockMovements",entityId:moveRef.id,businessId:p.businessId,actorUid:user.uid,createdAt:serverTimestamp()});
+      });
+      setShowMovement(false);setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:"",currency:"USD",fxToUsd:"1"});setMessage(mode==="purchase"?"Purchase recorded and weighted-average cost recalculated.":mode==="sale"?"Sale recorded, stock deducted and cost of goods sold calculated.":mode==="waste"?"Wastage / damage recorded and inventory written off.":"Physical stocktake saved and inventory adjusted.");await refresh();
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+
+  const movementProduct=products.find(p=>p.id===movement.productId);
+  return <div>
+    <div className="section-intro"><div><h1>Inventory ledger</h1><p className="muted">Item-level stock, weighted-average costing and linked sales records.</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="outline" onClick={()=>{setMode("purchase");setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:"",currency:"USD",fxToUsd:"1"});setShowMovement(true)}}>Record purchase</button><button className="primary" onClick={()=>{setMode("sale");setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:""});setShowMovement(true)}}>Record sale</button><button className="outline" onClick={()=>{setMode("waste");setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:""});setShowMovement(true)}}>Record wastage / damage</button><button className="outline" onClick={()=>{setMode("stocktake");setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:""});setShowMovement(true)}}>Record stocktake</button></div></div>
+    {error&&<div className="notice error" style={{margin:"0 0 12px"}}>{error}<button onClick={()=>setError("")}>Dismiss</button></div>}
+    {message&&<div className="notice" style={{margin:"0 0 12px",background:"#e7f3e9",color:"#285b3b"}}>{message}<button onClick={()=>setMessage("")}>Dismiss</button></div>}
+    {products.some(p=>p.openingBalance)&&<div className="notice" style={{margin:"0 0 12px"}}>Some opening stock was preloaded from owner-supplied history. Confirm physical quantities and estimated costs before relying on stock value or profit. These opening balances have not been posted to the accounting ledger.</div>}
+    <div className="filter-row"><label>Business<select value={businessId} onChange={e=>setBusinessId(e.target.value)}><option value="all">All businesses</option>{businesses.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><button className="outline" onClick={()=>{setProductForm({...productForm,businessId:businessId==="all"?"":businessId});setShowProduct(true)}}>+ Add stock item</button></div>
+    <div className="stats-grid"><div className="stat-card"><div className="stat-top">Stock items</div><strong>{visible.length}</strong><small>Registered products</small></div><div className="stat-card"><div className="stat-top">Inventory value</div><strong>{usd(totalValue)}</strong><small>On-hand quantity × average cost</small></div><div className="stat-card"><div className="stat-top">Low-stock alerts</div><strong>{low.length}</strong><small>At or below reorder level</small></div><div className="stat-card"><div className="stat-top">Stock movements</div><strong>{visibleMoves.length}</strong><small>Purchases and sales recorded</small></div></div>
+    <section className="panel"><div className="panel-head"><div><h3>Current stock</h3><p className="muted">Weighted-average cost updates when purchases are recorded.</p></div></div><div className="table-wrap"><table><thead><tr><th>Item</th><th>Business</th><th>SKU</th><th>On hand</th><th>Average cost</th><th>Stock value</th><th>Reorder at</th><th>Status</th></tr></thead><tbody>{visible.map(p=><tr key={p.id}><td><b>{p.name}</b></td><td>{businesses.find(b=>b.id===p.businessId)?.name||"—"}</td><td>{p.sku||"—"}</td><td>{n(p.quantityOnHand)} {p.unit}</td><td>{usd(p.averageCost)}</td><td>{usd(n(p.quantityOnHand)*n(p.averageCost))}</td><td>{n(p.reorderLevel)}</td><td>{n(p.quantityOnHand)<=n(p.reorderLevel)?<span className="type-pill">LOW STOCK</span>:"In stock"}</td></tr>)}</tbody></table>{!visible.length&&<div className="empty">No stock items yet. Add a product, then record its opening purchase.</div>}</div></section>
+    <section className="panel"><div className="panel-head"><div><h3>Stock movement history</h3><p className="muted">A traceable record of purchases and sales. Movements are not silently overwritten.</p></div></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Item</th><th>Type</th><th>Quantity</th><th>Unit cost</th><th>Movement value</th><th>Note</th></tr></thead><tbody>{visibleMoves.slice(0,100).map(m=><tr key={m.id}><td>{fmtDate(m.date)}</td><td>{m.productName}</td><td>{m.type}</td><td>{m.quantity}</td><td>{usd(m.unitCost)}</td><td>{usd(m.type==="sale"?m.totalRevenue:m.totalCost)}</td><td>{m.note||"—"}</td></tr>)}</tbody></table>{!visibleMoves.length&&<div className="empty">No stock movements recorded yet.</div>}</div></section>
+    {showProduct&&<div className="modal-backdrop"><div className="modal"><div className="modal-head"><h2>Add stock item</h2><button className="icon-btn" onClick={()=>setShowProduct(false)}>×</button></div><form className="stack" onSubmit={addProduct}><label>Item name<input required value={productForm.name} onChange={e=>setProductForm({...productForm,name:e.target.value})} placeholder="e.g. Russian sausages"/></label><label>Business<select required value={productForm.businessId} onChange={e=>setProductForm({...productForm,businessId:e.target.value})}><option value="">Choose business</option>{businesses.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><div className="form-grid"><label>SKU / code<input value={productForm.sku} onChange={e=>setProductForm({...productForm,sku:e.target.value})}/></label><label>Unit<input required value={productForm.unit} onChange={e=>setProductForm({...productForm,unit:e.target.value})} placeholder="bottles, kg, units"/></label></div><label>Alert when stock reaches<input type="number" min="0" step="0.01" value={productForm.reorderLevel} onChange={e=>setProductForm({...productForm,reorderLevel:e.target.value})}/></label><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowProduct(false)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Create item"}</button></div></form></div></div>}
+    {showMovement&&<div className="modal-backdrop"><div className="modal"><div className="modal-head"><h2>{mode==="purchase"?"Record stock purchase":mode==="sale"?"Record stock sale":mode==="waste"?"Record wastage / damage":"Record physical stocktake"}</h2><button className="icon-btn" onClick={()=>setShowMovement(false)}>×</button></div><form className="stack" onSubmit={saveMovement}><label>Stock item<select required value={movement.productId} onChange={e=>setMovement({...movement,productId:e.target.value})}><option value="">Choose item</option>{visible.map(p=><option key={p.id} value={p.id}>{p.name} — {n(p.quantityOnHand)} {p.unit} available</option>)}</select></label>{movementProduct&&<p className="muted">Available: {n(movementProduct.quantityOnHand)} {movementProduct.unit} · Average cost: {usd(movementProduct.averageCost)}</p>}<label>{mode==="stocktake"?"Physical quantity counted":"Quantity"}<input type="number" min={mode==="stocktake"?"0":"0.001"} step="0.001" required value={movement.quantity} onChange={e=>setMovement({...movement,quantity:e.target.value})}/></label>{["purchase","sale"].includes(mode)&&<div className="form-grid"><label>Transaction currency<select value={movement.currency||"USD"} onChange={e=>setMovement({...movement,currency:e.target.value,fxToUsd:e.target.value==="USD"?"1":""})}>{["USD","ZAR","ZWL","BWP","GBP","EUR","Other"].map(x=><option key={x}>{x}</option>)}</select></label><label>USD per 1 unit of currency<input type="number" min="0.0000001" step="0.0000001" required value={movement.currency==="USD"?"1":movement.fxToUsd} disabled={movement.currency==="USD"} onChange={e=>setMovement({...movement,fxToUsd:e.target.value})}/></label></div>}{["purchase","sale"].includes(mode)&&<><label>Payment method<select value={movement.paymentMethod} onChange={e=>setMovement({...movement,paymentMethod:e.target.value})}><option value="cash">Paid now / cash</option><option value="credit">On credit</option></select></label>{movement.paymentMethod==="credit"&&<label>{mode==="purchase"?"Supplier":"Customer"}<input required value={movement.counterparty} onChange={e=>setMovement({...movement,counterparty:e.target.value})}/></label>}</>}{mode==="purchase"?<label>Purchase cost per unit ({movement.currency||"USD"})<input type="number" min="0.001" step="0.001" required value={movement.unitCost} onChange={e=>setMovement({...movement,unitCost:e.target.value})}/></label>:mode==="sale"?<label>Selling price per unit ({movement.currency||"USD"})<input type="number" min="0.001" step="0.001" required value={movement.unitPrice} onChange={e=>setMovement({...movement,unitPrice:e.target.value})}/></label>:<p className="hint">{mode==="waste"?"This will reduce stock and write off its weighted-average cost as an operating loss. Explain the reason in the note.":"Enter the actual physical count. The system will adjust stock to that quantity and post any shortage or surplus at weighted-average cost."}</p>}<label>Note / supplier / customer<input value={movement.note} onChange={e=>setMovement({...movement,note:e.target.value})}/></label><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowMovement(false)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Save "+(mode==="waste"?"write-off":mode==="stocktake"?"stocktake":mode)}</button></div></form></div></div>}
+  </div>;
+}

@@ -1,0 +1,46 @@
+name: Build and package EMPIRE HQ
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/empire-hq-development]
+concurrency:
+  group: empire-hq-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build production app
+        run: npm run build
+      - name: Verify production output and Firebase configuration
+        run: |
+          test -s dist/index.html
+          test -s dist/manifest.webmanifest
+          test -s dist/sw.js
+          test -s dist/empire-icon.svg
+          grep -R -q "empire-hq-1069f" dist/assets
+      - name: Report production dependency security findings
+        run: |
+          npm audit --omit=dev --json > npm-audit-production.json || true
+          node -e 'const a=require("./npm-audit-production.json"); const v=a.metadata?.vulnerabilities||{}; const allowed=new Set(["firebase","@firebase/firestore","@firebase/firestore-compat","@grpc/grpc-js"]); const entries=Object.entries(a.vulnerabilities||{}); console.log("Production dependency audit:",JSON.stringify(v)); for(const [name,item] of entries) console.log("AUDIT",name,"severity="+item.severity,"direct="+item.isDirect,"range="+item.range,"fix="+JSON.stringify(item.fixAvailable)); const unexpected=entries.filter(([name,item])=>!allowed.has(name)&&["high","critical"].includes(item.severity)); if((v.critical||0)>0||unexpected.length) process.exitCode=1;'
+          # Firebase tracks a known Node-only @grpc/grpc-js dependency pin in its Firestore package.
+          # The browser Firestore SDK uses WebChannel; ensure that Node gRPC code is absent from the shipped bundle.
+          if grep -R -q "grpc-js" dist/assets; then echo "Unexpected gRPC transport code in browser bundle"; exit 1; fi
+      - name: Package Netlify-ready website
+        run: cd dist && zip -r ../empire-hq-netlify.zip .
+      - name: Upload deployable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: empire-hq-netlify
+          path: empire-hq-netlify.zip
+          if-no-files-found: error
+          retention-days: 30
