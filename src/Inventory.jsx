@@ -186,7 +186,7 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
       const movementRef=doc(db,`${base}/stockMovements`,m.id),productRef=doc(db,`${base}/products`,m.productId);
       const entrySnap=await getDocs(query(collection(db,`${base}/entries`),where("sourceMovementId","==",m.id)));
       const journalSnap=await getDocs(query(collection(db,`${base}/journalEntries`),where("sourceId","==",m.id)));
-      const linkedBatches=m.batchId?batches.filter(b=>b.id===m.batchId):[];
+      const linkedBatches=batches.filter(b=>b.id===m.batchId||b.id===m.id||b.movementId===m.id);
       await runTransaction(db,async tx=>{
         const ps=await tx.get(productRef);if(!ps.exists())throw new Error("Stock item no longer exists.");const current=ps.data();let quantity=n(current.quantityOnHand);
         if(m.type==="sale"){
