@@ -63,6 +63,42 @@ export default function App(){
           existing.description=item[3];existing.category=item[1];
         }
       }
+      // Seed only owner-supplied opening facts, idempotently. These records do not create
+      // opening journals or invent asset valuations; they remain clearly marked as opening data.
+      const agri=bs.find(x=>x.name==="Agriculture & Rabbit Farming");
+      const gas=bs.find(x=>x.name==="KwaPS LP Gas");
+      const butchery=bs.find(x=>x.name==="Butchery");
+      const liquor=bs.find(x=>x.name==="Liquor Store");
+      const [productSeed,assetSeed,farmSeed,obligationSeed]=await Promise.all([
+        getDocs(collection(db,`${base}/products`)),getDocs(collection(db,`${base}/assets`)),
+        getDocs(collection(db,`${base}/farmRecords`)),getDocs(collection(db,`${base}/obligations`))
+      ]);
+      const hasProduct=(businessId,name)=>productSeed.docs.some(d=>{const x=d.data();return x.businessId===businessId&&String(x.name||"").toLowerCase()===name.toLowerCase();});
+      const hasAsset=name=>assetSeed.docs.some(d=>String(d.data().name||"").toLowerCase()===name.toLowerCase());
+      const hasFarm=item=>farmSeed.docs.some(d=>String(d.data().item||"").toLowerCase()===item.toLowerCase());
+      const hasObligation=()=>obligationSeed.docs.some(d=>String(d.data().counterparty||"").toLowerCase()==="rabbit supplier"&&Number(d.data().principal)===80);
+      const seeds=[];
+      if(gas&&!hasProduct(gas.id,"LP Gas"))seeds.push(addDoc(collection(db,`${base}/products`),{businessId:gas.id,name:"LP Gas",sku:"OPENING-LPG",unit:"kg",reorderLevel:0,quantityOnHand:90.08,averageCost:1.55,active:true,openingBalance:true,openingNote:"Opening 100kg supplied; 9.92kg recorded sold in supplied history. Unit cost $1.55/kg is the supplier estimate supplied by owner, not a verified invoice cost.",createdAt:serverTimestamp()}));
+      if(butchery&&!hasProduct(butchery.id,"Russian Sausages"))seeds.push(addDoc(collection(db,`${base}/products`),{businessId:butchery.id,name:"Russian Sausages",sku:"OPENING-RUSSIAN",unit:"units",reorderLevel:0,quantityOnHand:108,averageCost:0.125,active:true,openingBalance:true,openingNote:"Opening 120 units cost $15; 12 units recorded sold. Unit cost derived as $15 ÷ 120. Selling price supplied: 4 for $1.",createdAt:serverTimestamp()}));
+      if(liquor&&!hasProduct(liquor.id,"Black Label"))seeds.push(addDoc(collection(db,`${base}/products`),{businessId:liquor.id,name:"Black Label",sku:"HIST-BLACK-LABEL",unit:"bottles",reorderLevel:0,quantityOnHand:0,averageCost:19/12,active:true,openingBalance:true,openingNote:"12 bottles purchased for $19 and sold out by 27 November, according to owner-supplied history. Current stock seeded as zero.",createdAt:serverTimestamp()}));
+      const assetRows=[
+        ["Solar panels","Solar equipment","Quantity: 3 panels, 585W each"],
+        ["32mm poly pipe","Farm infrastructure","Quantity: 100 metres"],
+        ["JoJo water tank","Water infrastructure","Capacity: 2,500 litres"],
+        ["Submersible pump","Water equipment","Power: 1,500W"],
+        ["Window frames","Building materials","Quantity: 2"],
+        ["Door frames","Building materials","Quantity: 2"],
+        ["Perimeter fencing","Farm infrastructure","Quantity: 300 metres"],
+        ["Sliding gate","Farm infrastructure","Existing sliding gate"],
+        ["Furniture","Furniture and fittings","Existing furniture; quantity/value not supplied"],
+        ["Window glass","Building materials","Existing window glass; quantity/value not supplied"],
+        ["Hot chips machine","Food equipment","Existing machine; value not supplied"],
+        ["5kg gas cylinder and gas","Gas equipment / stock","One 5kg cylinder with 5kg gas supplied"]
+      ];
+      if(agri)for(const [name,category,notes] of assetRows){if(!hasAsset(name))seeds.push(addDoc(collection(db,`${base}/assets`),{name,businessId:agri.id,category,purchaseDate:"",cost:0,usefulLife:0,residual:0,condition:"Existing owner-supplied asset",notes:"Opening asset record. No valuation has been assumed. "+notes,openingBalance:true,createdAt:serverTimestamp()}));}
+      if(agri&&!hasFarm("Rabbits — opening herd"))seeds.push(addDoc(collection(db,`${base}/farmRecords`),{recordType:"livestock",item:"Rabbits — opening herd",businessId:agri.id,quantity:4,unit:"rabbits",recordDate:"",cost:0,revenue:0,notes:"Owner supplied: 3 female, 1 male; 2 females pregnant. No livestock valuation assumed.",openingBalance:true,createdAt:serverTimestamp()}));
+      if(agri&&!hasObligation())seeds.push(addDoc(collection(db,`${base}/obligations`),{kind:"supplier payable",counterparty:"Rabbit supplier",businessId:agri.id,principal:80,paid:0,interestRate:0,startDate:"",dueDate:"",installment:0,reference:"Owner-supplied opening balance",notes:"US$80 balance payable to rabbit supplier, as supplied by owner. Confirm invoice and due date.",status:"Open",openingBalance:true,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+      if(seeds.length)await Promise.all(seeds);
       setBusinesses(bs);setEntries(e.docs.map(d=>({id:d.id,...d.data()})).filter(row=>!row.archived));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
     }catch(err){setError(err.message||"Could not load your records. Check Firestore setup and rules.");}
     setLoading(false);
