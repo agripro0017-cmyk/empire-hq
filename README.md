@@ -49,7 +49,7 @@ The Strategy tab uses transparent rules based on recorded data: revenue trends, 
 - Stock purchases: inventory cash outflow. They are not automatically treated as an expense in profit calculations, avoiding double-counting stock that has not yet sold.
 - Owner withdrawals, capital contributions, and loans are cash movements, not sales revenue.
 
-The current release is owner-only. Firestore rules restrict every workspace record to its authenticated owner. Do not share the owner login with staff. Staff accounts, business-scoped roles, approvals and employee access history are not enabled; they require a separate security-reviewed release before employees can access the workspace. Cashbook archiving writes an audit record and keeps posted journals. The Reports screen includes a full JSON workspace backup as well as CSV exports.
+The current release is owner-only. Firestore rules restrict every workspace record to its authenticated owner. Do not share the owner login with staff. Staff accounts, business-scoped roles, approvals and employee access history are not enabled; they require a separate security-reviewed release before employees can access the workspace. Cashbook archiving writes an audit record and keeps posted journals. The Reports screen includes a full JSON workspace backup as well as CSV exports. The Owner Wealth screen tracks personal savings goals separately and calculates a cautious owner-payment planning ceiling from current-month posted profit, ledger cash and protected commitments; it does not execute payments.
 
 
 ## Initial portfolio supplied for this build
@@ -67,7 +67,7 @@ Important: business descriptions preserve the supplied opening inventory as note
 - The Accounting screen calculates an income statement and a statement of financial position from posted journals.
 - Existing historical cashbook and stock records created before automatic posting are not back-posted. Enter opening balances only from verified source records and supporting documents.
 - Manual journal entries remain available. The application does not replace review by a qualified accountant or local tax/payroll advice.
-- Loan interest accrual schedules, automated tax/payroll calculations, bank feeds, foreign-exchange rate feeds, consolidated intercompany eliminations, and employee role-based access are not yet enabled.
+- Loan interest accrual schedules, automated tax/payroll calculations, bank feeds, foreign-exchange rate feeds, consolidated intercompany eliminations, and employee role-based access are not yet enabled. The owner-payment estimate is a planning aid only and is not a substitute for cash reconciliation, tax/legal review or a formal period close.
 
 ## Installable app
 The application includes a web app manifest, install icon and service worker for caching the static app shell. Firestore data requires an internet connection; offline form submissions are not queued or synced automatically.
