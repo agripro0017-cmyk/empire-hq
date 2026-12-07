@@ -59,7 +59,11 @@ export default function Wealth({user,db,onDataChanged}){
  }
  useEffect(()=>{refresh().catch(e=>setError(e.message));},[user.uid]);
  const balance=code=>journals.reduce((sum,j)=>sum+(j.debitAccount===code?n(j.debit):0)-(j.creditAccount===code?n(j.credit):0),0);
- const cash=balance("1000"),receivables=balance("1100"),payables=-balance("2000"),loans=-balance("2100"),taxes=-balance("2200");
+ const ledgerCash=balance("1000");
+ const latestOpeningCash=entries.filter(e=>e.type==="opening_cash").sort((a,b)=>n(a.recordedAt)-n(b.recordedAt)).slice(-1)[0];
+ const cashMovements=entries.filter(e=>!latestOpeningCash||(e.id!==latestOpeningCash.id&&n(e.recordedAt)>=n(latestOpeningCash.recordedAt)));
+ const cash=(latestOpeningCash?n(latestOpeningCash.amount):0)+cashMovements.reduce((balance,e)=>{const amount=n(e.amount);if(e.paymentMethod==="credit"&&["sale","service","expense","stock"].includes(e.type))return balance;if(["sale","service","receipt","capital","loan_in"].includes(e.type))return balance+amount;if(["expense","stock","supplier_payment","withdrawal","loan_out"].includes(e.type))return balance-amount;return balance;},0);
+ const receivables=balance("1100"),payables=-balance("2000"),loans=-balance("2100"),taxes=-balance("2200");
  const inventoryValue=products.reduce((s,p)=>s+n(p.quantityOnHand)*n(p.averageCost),0);
  const fixedAssetValue=assets.reduce((s,a)=>s+n(a.currentValue||a.cost),0);
  const receivableObligations=obligations.filter(o=>String(o.kind||"").toLowerCase().includes("receivable")).reduce((s,o)=>s+Math.max(0,n(o.principal)-n(o.paid)),0);
