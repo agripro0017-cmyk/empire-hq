@@ -1,0 +1,9 @@
+{
+  "name": "EMPIRE HQ",
+  "short_name": "EMPIRE HQ",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f2",
+  "theme_color": "#102a24",
+  "icons": []
+}
