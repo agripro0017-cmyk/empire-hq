@@ -3,11 +3,85 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    function staffDoc(ownerUid) {
+      return get(/databases/$(database)/documents/users/$(ownerUid)/staff/$(request.auth.uid));
+    }
+    function activeStaff(ownerUid) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(ownerUid)/staff/$(request.auth.uid))
+        && staffDoc(ownerUid).data.active == true;
+    }
+    function taskBusinessAllowed(ownerUid) {
+      return activeStaff(ownerUid)
+        && resource.data.businessId in staffDoc(ownerUid).data.businessIds;
+    }
 
-    match /users/{uid} {
-      allow read, write: if owner(uid);
+    // Invitation codes are unguessable document IDs. A code is a bearer invitation:
+    // it exposes only the invitation's email/role/business scope, never business records.
+    match /staffInvites/{inviteId} {
+      allow get: if true;
+      allow list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.invitedEmail is string
+        && request.resource.data.businessIds is list;
+      allow update: if signedIn() && (
+        resource.data.ownerUid == request.auth.uid
+        || (resource.data.status == 'pending'
+          && resource.data.invitedEmail == request.auth.token.email
+          && request.resource.data.status == 'claimed'
+          && request.resource.data.claimedUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','claimedUid','claimedAt']))
+      );
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /staffDirectory/{staffUid} {
+      allow get: if signedIn() && (request.auth.uid == staffUid || resource.data.ownerUid == request.auth.uid);
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == staffUid
+        && exists(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId))
+        && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId)).data.status == 'pending'
+        && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId)).data.invitedEmail == request.auth.token.email
+        && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId)).data.ownerUid == request.resource.data.ownerUid
+        && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId)).data.role == request.resource.data.role
+        && get(/databases/$(database)/documents/staffInvites/$(request.resource.data.inviteId)).data.businessIds == request.resource.data.businessIds
+        && request.resource.data.active == true;
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /users/{ownerUid} {
+      allow read, write: if owner(ownerUid);
+
+      match /staff/{staffUid} {
+        allow read: if owner(ownerUid) || (signedIn() && request.auth.uid == staffUid && activeStaff(ownerUid));
+        allow create: if signedIn()
+          && request.auth.uid == staffUid
+          && exists(/databases/$(database)/documents/staffDirectory/$(staffUid))
+          && get(/databases/$(database)/documents/staffDirectory/$(staffUid)).data.ownerUid == ownerUid;
+        allow update, delete: if owner(ownerUid);
+      }
+
+      match /tasks/{taskId} {
+        allow read: if owner(ownerUid) || (taskBusinessAllowed(ownerUid) && resource.data.assignedUid == request.auth.uid);
+        allow create, delete: if owner(ownerUid);
+        allow update: if owner(ownerUid) || (
+          taskBusinessAllowed(ownerUid)
+          && resource.data.assignedUid == request.auth.uid
+          && request.resource.data.assignedUid == resource.data.assignedUid
+          && request.resource.data.businessId == resource.data.businessId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','evidence','updatedAt','completedAt'])
+        );
+      }
+
+      // All financial, HR, inventory, customer, investment and other private data
+      // stays owner-only unless a dedicated, narrowly scoped rule is added above.
       match /{document=**} {
-        allow read, write: if owner(uid);
+        allow read, write: if owner(ownerUid);
       }
     }
   }
