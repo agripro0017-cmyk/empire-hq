@@ -58,6 +58,7 @@ export default function Inventory({ user, db, businesses }) {
       const purchaseJournalRef=doc(collection(db,`${base}/journalEntries`));
       const saleJournalRef=doc(collection(db,`${base}/journalEntries`));
       const cogsJournalRef=doc(collection(db,`${base}/journalEntries`));
+      const auditRef=doc(collection(db,`${base}/auditLogs`));
       await runTransaction(db,async tx=>{
         const snap=await tx.get(productRef);
         if(!snap.exists())throw new Error("This stock item no longer exists.");
@@ -68,7 +69,7 @@ export default function Inventory({ user, db, businesses }) {
           const oldQty=n(p.quantityOnHand), oldValue=oldQty*n(p.averageCost), newQty=oldQty+qty;
           const newAverage=(oldValue+qty*unitCost)/newQty;
           tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,updatedAt:serverTimestamp()});
-          tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",quantity:qty,unitCost,totalCost:qty*unitCost,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",quantity:qty,unitCost,totalCost:qty*unitCost,paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
           const transactionDate=new Date().toISOString().slice(0,10);
           tx.set(entryRef,{businessId:p.businessId,type:"stock",paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",amount:qty*unitCost,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
           tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory purchase: "+p.name+(movement.counterparty?" — "+movement.counterparty:""), debitAccount:"1200",creditAccount:movement.paymentMethod==="credit"?"2000":"1000",amount:qty*unitCost,debit:qty*unitCost,credit:qty*unitCost,currency:"USD",source:"inventory_purchase",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
@@ -79,7 +80,7 @@ export default function Inventory({ user, db, businesses }) {
           if(unitPrice<=0)throw new Error("Enter the selling price per unit.");
           const cogs=qty*n(p.averageCost), revenue=qty*unitPrice;
           tx.update(productRef,{quantityOnHand:onHand-qty,updatedAt:serverTimestamp()});
-          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"sale",quantity:-qty,unitCost:n(p.averageCost),totalCost:cogs,sellingPrice:unitPrice,totalRevenue:revenue,date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
+          tx.set(moveRef,{businessId:p.businessId,productId:movement.productId,productName:p.name,type:"sale",quantity:-qty,unitCost:n(p.averageCost),totalCost:cogs,sellingPrice:unitPrice,totalRevenue:revenue,paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
           const transactionDate=new Date().toISOString().slice(0,10);
           tx.set(entryRef,{businessId:p.businessId,type:"sale",paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",amount:revenue,cogs,units:qty,unit:p.unit,productId:movement.productId,description:"Stock sale: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
           tx.set(saleJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Inventory sale: "+p.name+(movement.counterparty?" — "+movement.counterparty:""), debitAccount:movement.paymentMethod==="credit"?"1100":"1000",creditAccount:"4000",amount:revenue,debit:revenue,credit:revenue,currency:"USD",source:"inventory_sale",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
@@ -101,6 +102,7 @@ export default function Inventory({ user, db, businesses }) {
           if(difference<0){tx.set(entryRef,{businessId:p.businessId,type:"adjustment",amount:adjustmentValue,units:-difference,unit:p.unit,productId:movement.productId,description:"Stocktake shortage: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});if(adjustmentValue>0)tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Stocktake shortage: "+p.name,debitAccount:"6300",creditAccount:"1200",amount:adjustmentValue,debit:adjustmentValue,credit:adjustmentValue,currency:"USD",source:"inventory_stocktake_shortage",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});}
           else if(adjustmentValue>0)tx.set(purchaseJournalRef,{businessId:p.businessId,date:transactionDate,memo:"Stocktake surplus: "+p.name,debitAccount:"1200",creditAccount:"4900",amount:adjustmentValue,debit:adjustmentValue,credit:adjustmentValue,currency:"USD",source:"inventory_stocktake_surplus",sourceId:moveRef.id,status:"posted",createdAt:serverTimestamp(),createdBy:user.uid});
         }
+        tx.set(auditRef,{action:mode==="purchase"?"stock_purchase":mode==="sale"?"stock_sale":mode==="waste"?"stock_writeoff":"stocktake",entity:"stockMovements",entityId:moveRef.id,businessId:p.businessId,actorUid:user.uid,createdAt:serverTimestamp()});
       });
       setShowMovement(false);setMovement({productId:"",quantity:"",unitCost:"",unitPrice:"",note:"",paymentMethod:"cash",counterparty:""});setMessage(mode==="purchase"?"Purchase recorded and weighted-average cost recalculated.":mode==="sale"?"Sale recorded, stock deducted and cost of goods sold calculated.":mode==="waste"?"Wastage / damage recorded and inventory written off.":"Physical stocktake saved and inventory adjusted.");await refresh();
     }catch(e){setError(e.message);}finally{setBusy(false);}
