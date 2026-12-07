@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from "react";
 import {collection,addDoc,getDocs,doc,updateDoc,serverTimestamp,runTransaction} from "firebase/firestore";
-import {Plus,Download,CheckCircle2,Archive,RefreshCw} from "lucide-react";
+import {Plus,Download,CheckCircle2,Archive,RefreshCw,Pencil} from "lucide-react";
 
 const modules={
  suppliers:{title:"Suppliers",collection:"suppliers",desc:"Supplier directory, contacts and payment terms.",fields:[["name","Supplier / company","text"],["contact","Contact person","text"],["phone","Phone","tel"],["email","Email","email"],["address","Address","text"],["terms","Payment terms","text"],["notes","Notes","textarea"]]},
