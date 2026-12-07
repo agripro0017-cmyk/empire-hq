@@ -28,7 +28,7 @@ export default function Wealth({user,db,onDataChanged}){
    let sourceId=entry.sourceMovementId||entry.id;
    if(entry.productId&&!entry.sourceMovementId){
     const expectedType=entry.type==="sale"?"sale":entry.type==="stock"?"purchase":entry.type==="adjustment"?"wastage_damage":"";
-    const match=stockRows.find(m=>!usedMoveIds.has(m.id)&&m.productId===entry.productId&&String(m.date||"")===String(entry.date||"")&&(!expectedType||m.type===expectedType)&&Math.abs(n(entry.amount)-(entry.type==="sale"?n(m.totalRevenue):n(m.totalCost)))<0.02);
+    const match=stockRows.find(m=>!usedMoveIds.has(m.id)&&m.productId===entry.productId&&String(m.date||"")===String(entry.date||"")&&(!expectedType||m.type===expectedType||(entry.type==="adjustment"&&["wastage_damage","stocktake_adjustment"].includes(m.type)))&&Math.abs(n(entry.amount)-(entry.type==="sale"?n(m.totalRevenue):n(m.totalCost)))<0.02);
     if(match){usedMoveIds.add(match.id);sourceId=match.id;}
    }
    if(entry.sourceMovementId&&postedSources.has(entry.sourceMovementId))continue;
