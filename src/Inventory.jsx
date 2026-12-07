@@ -39,8 +39,9 @@ export default function Inventory({ user, db, businesses }) {
       const business=productForm.businessId||(businessId==="all"?"":businessId);
       if(!business)throw new Error("Add a business before creating stock items.");
       await runTransaction(db,async tx=>{
-        const ref=doc(collection(db,`${base}/products`));
+        const ref=doc(collection(db,`${base}/products`)),auditRef=doc(collection(db,`${base}/auditLogs`));
         tx.set(ref,{businessId:business,name:productForm.name.trim(),sku:productForm.sku.trim(),unit:productForm.unit.trim()||"units",reorderLevel:n(productForm.reorderLevel),quantityOnHand:0,averageCost:0,active:true,createdAt:serverTimestamp()});
+        tx.set(auditRef,{action:"stock_item_create",entity:"products",entityId:ref.id,businessId:business,actorUid:user.uid,createdAt:serverTimestamp()});
       });
       setProductForm({businessId:"",name:"",sku:"",unit:"units",reorderLevel:""});setShowProduct(false);setMessage("Stock item created. Record an opening purchase to add stock.");await refresh();
     }catch(e){setError(e.message);}finally{setBusy(false);}
