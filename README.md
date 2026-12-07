@@ -38,7 +38,7 @@ You can alternatively deploy `dist` to Netlify or another static host. Set the s
 Create your owner account in the app. All records are stored below `users/{your-auth-uid}/` in Firestore. Security rules restrict access to that signed-in account. Starter businesses are suggested on first sign-up and can be edited or deleted.
 
 ## What the built-in intelligence does
-The Strategy tab uses transparent rules based on recorded data: revenue trends, expenses, estimated operating profit, customer activity, goals, and stock levels. It is not an AI financial adviser and it does not invent missing costs or profit figures. Recommendations improve as you enter more complete records.
+The Strategy tab uses transparent rules based on recorded data: revenue trends, expenses, estimated operating profit, customer activity, goals, and stock levels. The CEO briefing surfaces due obligations, low stock, overdue tasks, compliance renewals, open procurement, unpaid payroll and high-scoring risks. It is not an AI financial adviser and it does not invent missing costs or profit figures. Recommendations improve as you enter more complete records.
 
 ## Financial definitions
 - Revenue: money received from sales/services.
