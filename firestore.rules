@@ -67,7 +67,7 @@ service cloud.firestore {
       }
 
       // Employees can read only their own HR profile; HR records remain owner-managed.
-      match /people/{employeeRecordId} {
+      match /employeeProfiles/{employeeRecordId} {
         allow read: if owner(ownerUid)
           || (activeStaff(ownerUid) && resource.data.employeeUid == request.auth.uid);
         allow create, update, delete: if owner(ownerUid);
