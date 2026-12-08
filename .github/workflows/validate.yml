@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/empire-hq-development]
+    branches: [feature/empire-hq-development, fix/empire-hq-financial-integrity-20261208]
 concurrency:
   group: empire-hq-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
