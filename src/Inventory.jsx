@@ -61,6 +61,7 @@ export default function Inventory({ user, db, businesses }) {
       const saleJournalRef=doc(collection(db,`${base}/journalEntries`));
       const cogsJournalRef=doc(collection(db,`${base}/journalEntries`));
       const auditRef=doc(collection(db,`${base}/auditLogs`));
+      const batchId=doc(collection(db,`${base}/stockBatches`)).id;
       await runTransaction(db,async tx=>{
         const snap=await tx.get(productRef);
         if(!snap.exists())throw new Error("This stock item no longer exists.");
@@ -69,8 +70,8 @@ export default function Inventory({ user, db, businesses }) {
           const originalUnitCost=n(movement.unitCost),unitCost=originalUnitCost*fxToUsd;
           if(originalUnitCost<=0)throw new Error("Enter the purchase cost per unit.");
           const oldQty=n(p.quantityOnHand), oldValue=oldQty*n(p.averageCost), newQty=oldQty+qty;
-          const newAverage=(oldValue+qty*unitCost)/newQty;
-          tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,batches:[...(Array.isArray(p.batches)?p.batches:[]),{id:batchId,purchasedAt:new Date().toISOString().slice(0,10),quantityPurchased:qty,quantityRemaining:qty,unitCost,sellingPrice:n(movement.unitPrice)||0}],updatedAt:serverTimestamp()});
+          const newAverage=(oldValue+qty*unitCost)/newQty; const priorBatches=(Array.isArray(p.batches)?p.batches:[]).map(b=>({...b})); if(!priorBatches.length&&oldQty>0)priorBatches.push({id:"opening-legacy",purchasedAt:"",quantityPurchased:oldQty,quantityRemaining:oldQty,unitCost:n(p.averageCost),sellingPrice:0});
+          tx.update(productRef,{quantityOnHand:newQty,averageCost:newAverage,batches:[...priorBatches,{id:batchId,purchasedAt:new Date().toISOString().slice(0,10),quantityPurchased:qty,quantityRemaining:qty,unitCost,sellingPrice:n(movement.unitPrice)||0}],updatedAt:serverTimestamp()});
           tx.set(moveRef,{businessId:p.businessId,productId:p.id||movement.productId,productName:p.name,type:"purchase",batchId,quantity:qty,unitCost,totalCost:qty*unitCost,sellingPrice:n(movement.unitPrice)||0,originalUnitCost,currency,fxToUsd,paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",date:new Date().toISOString().slice(0,10),note:movement.note,createdAt:serverTimestamp()});
           const transactionDate=new Date().toISOString().slice(0,10);
           tx.set(entryRef,{businessId:p.businessId,type:"stock",paymentMethod:movement.paymentMethod||"cash",counterparty:movement.counterparty||"",amount:qty*unitCost,originalAmount:qty*originalUnitCost,currency,fxToUsd,units:qty,unit:p.unit,productId:movement.productId,description:"Stock purchase: "+p.name+(movement.note?" — "+movement.note:""),date:transactionDate,createdAt:serverTimestamp()});
