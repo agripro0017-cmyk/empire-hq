@@ -66,6 +66,14 @@ service cloud.firestore {
         allow update, delete: if owner(ownerUid);
       }
 
+      // Employees can read only payslips explicitly linked to their own auth UID.
+      // Owners retain full control of their payroll records.
+      match /payroll/{payrollId} {
+        allow read: if owner(ownerUid)
+          || (activeStaff(ownerUid) && resource.data.employeeUid == request.auth.uid);
+        allow create, update, delete: if owner(ownerUid);
+      }
+
       match /tasks/{taskId} {
         allow read: if owner(ownerUid) || (taskBusinessAllowed(ownerUid) && resource.data.assignedUid == request.auth.uid);
         allow create, delete: if owner(ownerUid);
