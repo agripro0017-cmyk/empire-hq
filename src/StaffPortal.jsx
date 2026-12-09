@@ -43,18 +43,15 @@ export default function StaffPortal({user,db,profile,onSignOut}){
  const [form,setForm]=useState(blank),base="users/"+profile.ownerUid,role=profile.role||"General Employee",types=roleWork[role]||roleWork["General Employee"],businesses=profile.businessNames||[],activeType=types.find(x=>x[0]===kind)||types[0],fields=fieldMap[kind||types[0][0]]||fieldMap.daily_report;
  async function refresh(){
   setBusy(true);setError("");
-  try{
-   const [ep,pay,ownWork]=await Promise.all([
-    getDocs(query(collection(db,base+"/employeeProfiles"),where("employeeUid","==",user.uid))),
-    getDocs(query(collection(db,base+"/payroll"),where("employeeUid","==",user.uid))),
-    getDocs(query(collection(db,base+"/staffWork"),where("employeeUid","==",user.uid)))
-   ]);
-   setEmployeeProfile(ep.docs[0]?{id:ep.docs[0].id,...ep.docs[0].data()}:null);
-   setPayslips(pay.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.payDate||"").localeCompare(a.payDate||"")));
-   setWork(ownWork.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)));
-   if(!profile.businessIds?.length)setTasks([]);
-   else{const snap=await getDocs(query(collection(db,base+"/tasks"),where("assignedUid","==",user.uid),where("businessId","in",profile.businessIds)));setTasks(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.dueDate||"").localeCompare(b.dueDate||"")));}
-  }catch(e){setError(e.message||"Could not load your workspace.");}finally{setBusy(false);}
+  const failures=[];
+  await Promise.all([
+   (async()=>{try{if(!profile.businessIds?.length){setTasks([]);return;}const snap=await getDocs(query(collection(db,base+"/tasks"),where("assignedUid","==",user.uid),where("businessId","in",profile.businessIds)));setTasks(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.dueDate||"").localeCompare(b.dueDate||"")));}catch(e){setTasks([]);failures.push("Assigned tasks: "+(e.message||"permission denied"));}})(),
+   (async()=>{try{const snap=await getDocs(query(collection(db,base+"/employeeProfiles"),where("employeeUid","==",user.uid)));setEmployeeProfile(snap.docs[0]?{id:snap.docs[0].id,...snap.docs[0].data()}:null);}catch(e){setEmployeeProfile(null);failures.push("Employment profile: "+(e.message||"permission denied"));}})(),
+   (async()=>{try{const snap=await getDocs(query(collection(db,base+"/payroll"),where("employeeUid","==",user.uid)));setPayslips(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.payDate||"").localeCompare(a.payDate||"")));}catch(e){setPayslips([]);failures.push("Payslips: "+(e.message||"permission denied"));}})(),
+   (async()=>{try{const snap=await getDocs(query(collection(db,base+"/staffWork"),where("employeeUid","==",user.uid)));setWork(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)));}catch(e){setWork([]);failures.push("Work submissions: "+(e.message||"permission denied"));}})()
+  ]);
+  if(failures.length)setError(failures.join(" | "));
+  setBusy(false);
  }
  useEffect(()=>{refresh();},[user.uid,profile.ownerUid]);
  async function updateTask(task,status){
