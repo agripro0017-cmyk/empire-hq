@@ -4,8 +4,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f6f2",
-  "theme_color": "#102a24",
+  "background_color": "#050505",
+  "theme_color": "#f5a900",
   "description": "Multi-business operating system and owner command centre",
   "icons": [
     {
