@@ -30,13 +30,25 @@ jobs:
       - name: Build production app
         run: npm run build
 
-      - name: Authenticate to Google Cloud
+      - name: Authenticate with existing Google service-account secret
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' || secrets.GCP_SA_KEY != '' }}
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' && secrets.FIREBASE_SERVICE_ACCOUNT || secrets.GCP_SA_KEY }}
 
       - name: Set up Firebase CLI
         run: npm install --global firebase-tools
 
-      - name: Deploy Hosting and Firestore rules
-        run: firebase deploy --project empire-hq-1069f --only hosting,firestore:rules --non-interactive
+      - name: Deploy with existing Firebase credentials
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          HAS_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' || secrets.GCP_SA_KEY != '' }}
+        run: |
+          if [ "$HAS_SERVICE_ACCOUNT" = "true" ]; then
+            firebase deploy --project empire-hq-1069f --only hosting,firestore:rules --non-interactive
+          elif [ -n "$FIREBASE_TOKEN" ]; then
+            firebase deploy --project empire-hq-1069f --only hosting,firestore:rules --non-interactive --token "$FIREBASE_TOKEN"
+          else
+            echo "::error::No recognised Firebase deployment credential is available to this GitHub Actions workflow."
+            exit 1
+          fi
