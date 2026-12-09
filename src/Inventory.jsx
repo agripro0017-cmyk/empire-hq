@@ -136,31 +136,7 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
       await refresh();await onDataChanged?.();setMessage("Purchase batch field saved.");
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
-  async function saveBatchCell(batch,field,value){
-    const numeric=["quantityRemaining","unitCost","sellingPrice"].includes(field);
-    const clean=numeric?n(value):String(value);
-    if(numeric&&clean<0){setError("Batch values cannot be negative.");return;}
-    setBusy(true);setError("");setMessage("");
-    try{
-      await runTransaction(db,async tx=>{
-        const batchRef=doc(db,"users/"+user.uid+"/stockBatches/"+batch.id);
-        const productRef=doc(db,"users/"+user.uid+"/products/"+batch.productId);
-        const bs=await tx.get(batchRef);const ps=await tx.get(productRef);
-        if(!bs.exists()||!ps.exists())throw new Error("The stock batch or linked item no longer exists.");
-        const old=bs.data(),product=ps.data();
-        tx.update(batchRef,{[field]:clean,updatedAt:serverTimestamp()});
-        if(field==="quantityRemaining"){
-          const diff=clean-n(old.quantityRemaining);
-          tx.update(productRef,{quantityOnHand:Math.max(0,n(product.quantityOnHand)+diff),updatedAt:serverTimestamp()});
-          if(Math.abs(diff)>0.000001){const moveRef=doc(collection(db,"users/"+user.uid+"/stockMovements"));tx.set(moveRef,{businessId:product.businessId,productId:batch.productId,productName:product.name,type:"manual_stock_adjustment",quantity:diff,unitCost:n(old.unitCost),totalCost:Math.abs(diff)*n(old.unitCost),date:new Date().toISOString().slice(0,10),note:"Batch quantity edited in stock register",batchId:batch.id,createdAt:serverTimestamp()});}
-        }
-        if(field==="unitCost"&&n(product.quantityOnHand)>0){const revised=n(product.quantityOnHand)*n(product.averageCost)+n(old.quantityRemaining)*(clean-n(old.unitCost));tx.update(productRef,{averageCost:Math.max(0,revised/n(product.quantityOnHand)),updatedAt:serverTimestamp()});}
-        if(field==="sellingPrice")tx.update(productRef,{sellingPrice:clean,updatedAt:serverTimestamp()});
-      });
-      await addDoc(collection(db,"users/"+user.uid+"/auditLogs"),{action:"inventory_batch_edit",entity:"stockBatches",entityId:batch.id,field,businessId:batch.businessId,actorUid:user.uid,createdAt:serverTimestamp()});
-      await refresh();await onDataChanged?.();setMessage("Purchase batch field saved.");
-    }catch(e){setError(e.message);}finally{setBusy(false);}
-  }
+
   async function archiveProduct(p){if(n(p.quantityOnHand)!==0){setError("This item still has stock. Set stock on hand to zero before archiving.");return;}if(!window.confirm(`Archive ${p.name}? Its transaction history will be kept.`))return;setBusy(true);setError("");try{await updateDoc(doc(db,`${base}/products`,p.id),{active:false,archivedAt:serverTimestamp(),updatedAt:serverTimestamp()});await addDoc(collection(db,`${base}/auditLogs`),{action:"stock_item_archive",entity:"products",entityId:p.id,businessId:p.businessId,actorUid:user.uid,createdAt:serverTimestamp()});await refresh();await onDataChanged?.();setMessage("Item archived. Its stock movement history has been retained.");}catch(e){setError(e.message);}finally{setBusy(false);}}
 
   async function deleteProduct(p){
