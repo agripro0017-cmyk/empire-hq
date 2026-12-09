@@ -33,8 +33,15 @@ jobs:
         run: npm install
       - name: Build web application
         run: npm run build
+      - name: Prepare custom Android launcher icon generator
+        run: |
+          npm install --no-save --package-lock=false sharp @capacitor/assets
+          mkdir -p assets
+          node --input-type=module -e "import sharp from 'sharp'; await sharp('public/empire-icon.svg').resize(1024,1024).png().toFile('assets/icon.png')"
       - name: Generate Android project
         run: npx cap add android
+      - name: Generate EMPIRE HQ launcher icons
+        run: npx @capacitor/assets generate --android
       - name: Sync native application
         run: npx cap sync android
       - name: Build debug APK
