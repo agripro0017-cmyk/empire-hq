@@ -41,3 +41,21 @@
     line-height: 1.5;
   }
 }
+
+/* Make the complete green navigation drawer scrollable on phones and short screens. */
+.sidebar {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  min-height: 0;
+}
+.sidebar-bottom {
+  margin-top: 16px;
+  flex-shrink: 0;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.brand, .nav-label, .sidebar .nav-item, .user-chip {
+  flex-shrink: 0;
+}
