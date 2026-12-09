@@ -115,29 +115,55 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
     const numeric=["quantityRemaining","quantityPurchased","totalCost","unitCost","sellingPrice"].includes(field);
     const clean=numeric?n(value):String(value);
     if(numeric&&clean<0){setError("Batch values cannot be negative.");return;}
-    if(["quantityPurchased","totalCost"].includes(field)){
-      setError("To protect your accounting history, original purchase quantity and total paid must be corrected through the purchase transaction, not edited only in this register. Cost per kg and selling price can be edited here.");
-      return;
-    }
     setBusy(true);setError("");setMessage("");
     try{
+      const linkedMove=moves.find(m=>m.batchId===batch.id)||moves.find(m=>m.id===batch.id);
+      const linkedEntries=linkedMove?await getDocs(query(collection(db,`${base}/entries`),where("sourceMovementId","==",linkedMove.id))):{docs:[]};
+      const linkedJournals=linkedMove?await getDocs(query(collection(db,`${base}/journalEntries`),where("sourceId","==",linkedMove.id))):{docs:[]};
       await runTransaction(db,async tx=>{
         const batchRef=doc(db,"users/"+user.uid+"/stockBatches/"+batch.id);
         const productRef=doc(db,"users/"+user.uid+"/products/"+batch.productId);
         const bs=await tx.get(batchRef);const ps=await tx.get(productRef);
         if(!bs.exists()||!ps.exists())throw new Error("The stock batch or linked item no longer exists.");
         const old=bs.data(),product=ps.data();
-        tx.update(batchRef,{[field]:clean,updatedAt:serverTimestamp()});
+        let next={ [field]:clean },nextPurchased=n(old.quantityPurchased),nextRemaining=n(old.quantityRemaining),nextCost=n(old.unitCost),nextTotal=n(old.totalCost);
+        if(field==="quantityPurchased"){
+          const sold=Math.max(0,n(old.quantityPurchased)-n(old.quantityRemaining));
+          nextPurchased=clean;nextRemaining=clean-sold;
+          if(nextRemaining< -0.000001)throw new Error("Purchased quantity cannot be lower than the quantity already sold or adjusted.");
+          nextRemaining=Math.max(0,nextRemaining);
+          next.quantityRemaining=nextRemaining;
+        }
+        if(field==="totalCost"){nextTotal=clean;nextCost=nextPurchased>0?nextTotal/nextPurchased:0;next.unitCost=nextCost;}
+        if(field==="unitCost"){nextCost=clean;nextTotal=nextPurchased*nextCost;next.totalCost=nextTotal;}
+        if(field==="quantityPurchased"&&nextPurchased>0){nextCost=nextTotal/nextPurchased;next.unitCost=nextCost;}
         if(field==="quantityRemaining"){
           const diff=clean-n(old.quantityRemaining);
+          if(clean>n(old.quantityPurchased))throw new Error("Remaining quantity cannot exceed the original quantity purchased.");
+          nextRemaining=clean;
           tx.update(productRef,{quantityOnHand:Math.max(0,n(product.quantityOnHand)+diff),updatedAt:serverTimestamp()});
           if(Math.abs(diff)>0.000001){const moveRef=doc(collection(db,"users/"+user.uid+"/stockMovements"));tx.set(moveRef,{businessId:product.businessId,productId:batch.productId,productName:product.name,type:"manual_stock_adjustment",quantity:diff,unitCost:n(old.unitCost),totalCost:Math.abs(diff)*n(old.unitCost),date:new Date().toISOString().slice(0,10),note:"Batch quantity edited in stock register",batchId:batch.id,createdAt:serverTimestamp()});}
         }
-        if(field==="unitCost"&&n(product.quantityOnHand)>0){const revised=n(product.quantityOnHand)*n(product.averageCost)+n(old.quantityRemaining)*(clean-n(old.unitCost));tx.update(productRef,{averageCost:Math.max(0,revised/n(product.quantityOnHand)),updatedAt:serverTimestamp()});}
+        const quantityDelta=nextRemaining-n(old.quantityRemaining);
+        const valueDelta=nextRemaining*nextCost-n(old.quantityRemaining)*n(old.unitCost);
+        if(field!=="quantityRemaining"&&Math.abs(quantityDelta)>0.000001)tx.update(productRef,{quantityOnHand:Math.max(0,n(product.quantityOnHand)+quantityDelta),averageCost:n(product.quantityOnHand)+quantityDelta>0?Math.max(0,(n(product.quantityOnHand)*n(product.averageCost)+valueDelta)/(n(product.quantityOnHand)+quantityDelta)):nextCost,updatedAt:serverTimestamp()});
+        else if(field==="unitCost"||field==="totalCost"||field==="quantityPurchased"){
+          const onHand=n(product.quantityOnHand);
+          const revisedValue=onHand*n(product.averageCost)+valueDelta;
+          if(onHand>0)tx.update(productRef,{averageCost:Math.max(0,revisedValue/onHand),updatedAt:serverTimestamp()});
+        }
         if(field==="sellingPrice")tx.update(productRef,{sellingPrice:clean,updatedAt:serverTimestamp()});
+        tx.update(batchRef,{...next,updatedAt:serverTimestamp()});
+        if(linkedMove&&(field==="quantityPurchased"||field==="totalCost"||field==="unitCost")){
+          const moveRef=doc(db,`${base}/stockMovements`,linkedMove.id);
+          tx.update(moveRef,{quantity:nextPurchased,unitCost:nextCost,totalCost:nextTotal,updatedAt:serverTimestamp()});
+          linkedEntries.docs.forEach(d=>tx.update(d.ref,{units:nextPurchased,amount:nextTotal,cogs: d.data().cogs,updatedAt:serverTimestamp()}));
+          linkedJournals.docs.forEach(d=>tx.update(d.ref,{amount:nextTotal,debit:nextTotal,credit:nextTotal,updatedAt:serverTimestamp()}));
+        }
+        if(linkedMove&&field==="sellingPrice")tx.update(doc(db,`${base}/stockMovements`,linkedMove.id),{sellingPrice:clean,updatedAt:serverTimestamp()});
       });
       await addDoc(collection(db,"users/"+user.uid+"/auditLogs"),{action:"inventory_batch_edit",entity:"stockBatches",entityId:batch.id,field,businessId:batch.businessId,actorUid:user.uid,createdAt:serverTimestamp()});
-      await refresh();await onDataChanged?.();setMessage("Purchase batch field saved.");
+      await refresh();await onDataChanged?.();setMessage("Purchase batch updated and linked purchase records recalculated.");
     }catch(e){setError(e.message);}finally{setBusy(false);}
   }
 
