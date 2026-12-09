@@ -67,7 +67,8 @@ export default function App(){
   async function refreshWorkspace(){
     if(!user)return;
     const base="users/"+user.uid;
-    const [b,e,g]=await Promise.all([getDocs(collection(db,base+"/businesses")),getDocs(query(collection(db,base+"/entries"),orderBy("date","desc"))),getDocs(collection(db,base+"/goals"))]);
+    const [b,e,g,p]=await Promise.all([getDocs(collection(db,base+"/businesses")),getDocs(query(collection(db,base+"/entries"),orderBy("date","desc"))),getDocs(collection(db,base+"/goals")),getDocs(collection(db,base+"/products"))]);
+    setStockProducts(p.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false));
     setBusinesses(b.docs.map(d=>({id:d.id,...d.data()})));
     setEntries(e.docs.map(d=>({id:d.id,...d.data()})).filter(row=>!row.archived));
     setGoals(g.docs.map(d=>({id:d.id,...d.data()})));
