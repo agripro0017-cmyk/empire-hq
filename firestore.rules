@@ -102,7 +102,7 @@ service cloud.firestore {
           && resource.data.assignedUid == request.auth.uid
           && request.resource.data.assignedUid == resource.data.assignedUid
           && request.resource.data.businessId == resource.data.businessId
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','evidence','updatedAt','completedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','evidence','updatedAt','completedAt','submittedAt'])
         );
       }
 
