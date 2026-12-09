@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      FIREBASE_SERVICE_ACCOUNT_PROJECT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_EMPIRE_HQ_1069F }}
       GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
       FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
     steps:
@@ -35,17 +36,17 @@ jobs:
         run: npm run build
 
       - name: Authenticate with existing Google service-account secret
-        if: env.FIREBASE_SERVICE_ACCOUNT != '' || env.GCP_SA_KEY != ''
+        if: env.FIREBASE_SERVICE_ACCOUNT != '' || env.FIREBASE_SERVICE_ACCOUNT_PROJECT != '' || env.GCP_SA_KEY != ''
         uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ env.FIREBASE_SERVICE_ACCOUNT != '' && env.FIREBASE_SERVICE_ACCOUNT || env.GCP_SA_KEY }}
+          credentials_json: ${{ env.FIREBASE_SERVICE_ACCOUNT != '' && env.FIREBASE_SERVICE_ACCOUNT || (env.FIREBASE_SERVICE_ACCOUNT_PROJECT != '' && env.FIREBASE_SERVICE_ACCOUNT_PROJECT) || env.GCP_SA_KEY }}
 
       - name: Set up Firebase CLI
         run: npm install --global firebase-tools
 
       - name: Deploy with existing Firebase credentials
         run: |
-          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || [ -n "$GCP_SA_KEY" ]; then
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || [ -n "$FIREBASE_SERVICE_ACCOUNT_PROJECT" ] || [ -n "$GCP_SA_KEY" ]; then
             firebase deploy --project empire-hq-1069f --only hosting,firestore:rules --non-interactive
           elif [ -n "$FIREBASE_TOKEN" ]; then
             firebase deploy --project empire-hq-1069f --only hosting,firestore:rules --non-interactive --token "$FIREBASE_TOKEN"
