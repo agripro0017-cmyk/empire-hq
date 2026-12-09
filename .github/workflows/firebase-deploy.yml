@@ -32,8 +32,11 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Stamp this deployment version
+        run: echo "{\"version\":\"${GITHUB_SHA}\",\"deployedAt\":\"${GITHUB_RUN_ID}\"}" > public/version.json
+
       - name: Build production app
-        run: npm run build
+        run: VITE_APP_VERSION="${GITHUB_SHA}" npm run build
 
       - name: Authenticate with existing Google service-account secret
         if: env.FIREBASE_SERVICE_ACCOUNT != '' || env.FIREBASE_SERVICE_ACCOUNT_PROJECT != '' || env.GCP_SA_KEY != ''
