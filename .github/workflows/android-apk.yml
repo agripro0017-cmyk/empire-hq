@@ -12,7 +12,7 @@ on:
       - '.github/workflows/android-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android:
@@ -47,9 +47,20 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
-      - name: Upload installable APK
+      - name: Prepare public release APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk empire-hq.apk
+      - name: Upload installable APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: empire-hq-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: empire-hq.apk
           retention-days: 30
+      - name: Publish APK on GitHub Releases
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: EMPIRE HQ Android v1.0.${{ github.run_number }}
+          body: Install the EMPIRE HQ Android application using the APK attached to this release.
+          files: empire-hq.apk
+          make_latest: true
