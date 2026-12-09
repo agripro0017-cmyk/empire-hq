@@ -66,7 +66,7 @@ service cloud.firestore {
         allow update, delete: if owner(ownerUid);
       }
 
-      // Employees can read only their own HR profile; HR records remain owner-managed.
+      // Employee work submissions: workers may create and read only their own submissions. Owners can review all submissions.\n      match /staffWork/{workId} {\n        allow read: if owner(ownerUid) || (activeStaff(ownerUid) && resource.data.employeeUid == request.auth.uid);\n        allow create: if activeStaff(ownerUid)\n          && request.resource.data.employeeUid == request.auth.uid\n          && request.resource.data.businessId in staffDoc(ownerUid).data.businessIds\n          && request.resource.data.status == 'Submitted'\n          && request.resource.data.type is string\n          && request.resource.data.summary is string\n          && request.resource.data.summary.size() > 0;\n        allow update, delete: if owner(ownerUid);\n      }\n\n      // Employees can read only their own HR profile; HR records remain owner-managed.
       match /employeeProfiles/{employeeRecordId} {
         allow read: if owner(ownerUid)
           || (activeStaff(ownerUid) && resource.data.employeeUid == request.auth.uid);
