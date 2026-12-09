@@ -5,6 +5,12 @@ const config: CapacitorConfig = {
   appName: 'EMPIRE HQ',
   webDir: 'dist',
   bundledWebRuntime: false,
+  // Online-first delivery: the installed Android shell loads the live Firebase
+  // web app, so future web deployments appear without reinstalling the APK.
+  server: {
+    url: 'https://empire-hq-1069f.web.app',
+    cleartext: false
+  },
   android: {
     allowMixedContent: false
   }
