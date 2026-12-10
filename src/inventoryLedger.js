@@ -5,6 +5,7 @@ const n = value => Number(value) || 0;
 // Posts one cashbook sale and its inventory movement in a single Firestore transaction.
 // The selected product is deducted from current stock using FIFO purchase batches.
 export async function postCashbookStockSale({ db, uid, entry, productId }) {
+  if (!db || !uid || !productId) throw new Error("Stock sale is missing its database, owner or product reference. Please select the stock item again.");
   const base = `users/${uid}`;
   const productRef = doc(db, `${base}/products`, productId);
   const entryRef = doc(collection(db, `${base}/entries`));
@@ -29,7 +30,14 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
 
     const batchQuery = query(collection(db, `${base}/stockBatches`), where("productId", "==", productId));
     const batchSnap = await tx.get(batchQuery);
-    const lots = batchSnap.docs.map(d => ({ id: d.id, ref: d.ref, ...d.data() }))
+    // Rebuild each reference from its stable document ID after spreading stored data.
+    // This prevents a legacy/custom "ref" field in a batch document from overwriting
+    // the Firestore DocumentReference and causing "Cannot read properties of undefined (reading 'path')".
+    const lots = batchSnap.docs.map(d => ({
+      ...d.data(),
+      id: d.id,
+      ref: doc(db, `${base}/stockBatches`, d.id)
+    }))
       .filter(b => n(b.quantityRemaining) > 0)
       .sort((a,b) => String(a.date || "").localeCompare(String(b.date || "")));
     let remaining = quantity, cogs = 0;
