@@ -1,4 +1,4 @@
-import { collection, doc, query, where, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, doc, query, where, getDocs, runTransaction, serverTimestamp } from "firebase/firestore";
 
 const n = value => Number(value) || 0;
 const requireRef = (ref, label) => {
@@ -23,6 +23,21 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
   const saleJournalRef = requireRef(doc(db, `${base}/journalEntries/${crypto.randomUUID()}`), "the sales journal");
   const cogsJournalRef = requireRef(doc(db, `${base}/journalEntries/${crypto.randomUUID()}`), "the cost journal");
   const auditRef = requireRef(doc(db, `${base}/auditLogs/${crypto.randomUUID()}`), "the audit record");
+  // The Web SDK Transaction.get() accepts document references, not Query objects.
+  // Discover candidate batch IDs before the transaction, then read every batch
+  // document inside the transaction so quantities/costs are transactionally fresh.
+  let batchRefs;
+  try {
+    const batchList = await getDocs(query(
+      collection(db, `${base}/stockBatches`),
+      where("productId", "==", productId)
+    ));
+    batchRefs = batchList.docs.map(snapshot =>
+      requireRef(doc(db, `${base}/stockBatches/${snapshot.id}`), "purchase batch " + snapshot.id)
+    );
+  } catch (error) {
+    throw new Error("Stock sale failed while finding purchase batches: " + (error?.message || String(error)));
+  }
   let result;
   let stage = "starting the stock sale";
 
@@ -45,20 +60,14 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
       if (quantity > onHand) throw new Error(`Insufficient stock. Available: ${onHand} ${product.unit || "units"}.`);
 
       stage = "reading purchase batches";
-      const batchQuery = query(
-        collection(db, `${base}/stockBatches`),
-        where("productId", "==", productId)
-      );
-      const batchSnap = await tx.get(batchQuery);
-      const lots = batchSnap.docs
-        .map(snapshot => {
-          const batchPath = `${base}/stockBatches/${snapshot.id}`;
-          return {
-            ...snapshot.data(),
-            id: snapshot.id,
-            ref: requireRef(doc(db, batchPath), "purchase batch " + snapshot.id)
-          };
-        })
+      const batchSnaps = await Promise.all(batchRefs.map(ref => tx.get(ref)));
+      const lots = batchSnaps
+        .filter(snapshot => snapshot.exists())
+        .map(snapshot => ({
+          ...snapshot.data(),
+          id: snapshot.id,
+          ref: requireRef(batchRefs.find(ref => ref.id === snapshot.id), "purchase batch " + snapshot.id)
+        }))
         .filter(batch => n(batch.quantityRemaining) > 0)
         .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
 
