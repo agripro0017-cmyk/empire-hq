@@ -1,4 +1,4 @@
-import { collection, doc, query, where, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, doc, query, where, getDocs, runTransaction, serverTimestamp } from "firebase/firestore";
 
 const n = value => Number(value) || 0;
 const requireRef = (ref, label) => {
@@ -45,20 +45,29 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
       if (quantity > onHand) throw new Error(`Insufficient stock. Available: ${onHand} ${product.unit || "units"}.`);
 
       stage = "reading purchase batches";
+      // Firestore transactions cannot read a Query with tx.get(). Fetch the
+      // matching batch IDs first, then read each document reference inside
+      // the transaction so the quantities used for FIFO costing are protected
+      // by the transaction's consistency checks.
       const batchQuery = query(
         collection(db, `${base}/stockBatches`),
         where("productId", "==", productId)
       );
-      const batchSnap = await tx.get(batchQuery);
-      const lots = batchSnap.docs
-        .map(snapshot => {
-          const batchPath = `${base}/stockBatches/${snapshot.id}`;
-          return {
-            ...snapshot.data(),
-            id: snapshot.id,
-            ref: requireRef(doc(db, batchPath), "purchase batch " + snapshot.id)
-          };
-        })
+      const batchQuerySnap = await getDocs(batchQuery);
+      const batchRefs = batchQuerySnap.docs.map(snapshot =>
+        requireRef(doc(db, `${base}/stockBatches/${snapshot.id}`), "purchase batch " + snapshot.id)
+      );
+      const lots = [];
+      for (const batchRef of batchRefs) {
+        const batchSnap = await tx.get(batchRef);
+        if (!batchSnap.exists()) continue;
+        lots.push({
+          ...batchSnap.data(),
+          id: batchSnap.id,
+          ref: batchRef
+        });
+      }
+      const fifoLots = lots
         .filter(batch => n(batch.quantityRemaining) > 0)
         .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
 
@@ -66,7 +75,7 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
       let cogs = 0;
       const allocations = [];
       const batchUpdates = [];
-      for (const lot of lots) {
+      for (const lot of fifoLots) {
         if (remaining <= 0) break;
         const used = Math.min(remaining, n(lot.quantityRemaining));
         if (used <= 0) continue;
