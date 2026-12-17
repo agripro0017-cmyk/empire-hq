@@ -56,7 +56,7 @@ export default function Inventory({ user, db, businesses, onDataChanged }) {
   useEffect(()=>{refresh().catch(e=>setError(e.message));},[user.uid]);
   const visible=products.filter(p=>(showArchived||p.active!==false)&&(businessId==="all"||p.businessId===businessId)); const batchStats=p=>{const bs=batches.filter(x=>x.productId===p.id&&n(x.quantityRemaining)>0).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));let qtyLeft=Math.max(0,n(p.quantityOnHand)),retail=0,cost=0;for(const batch of bs){if(qtyLeft<=0)break;const used=Math.min(qtyLeft,n(batch.quantityRemaining));retail+=used*n(batch.sellingPrice);cost+=used*n(batch.unitCost);qtyLeft-=used;}retail+=qtyLeft*n(p.sellingPrice);cost+=qtyLeft*n(p.averageCost);return {retail,cost,potentialProfit:retail-cost,batches:bs.length};};
   const visibleMoves=moves.filter(m=>businessId==="all"||m.businessId===businessId);
-  const totalValue=visible.reduce((s,p)=>s+n(p.quantityOnHand)*n(p.averageCost),0);
+  const totalValue=visible.reduce((s,p)=>s+batchStats(p).cost,0);
   const productStats=p=>{const history=moves.filter(m=>m.productId===p.id);const bought=history.filter(m=>["purchase","historical_purchase"].includes(m.type)).reduce((s,m)=>s+n(m.quantity),0);const sold=history.filter(m=>m.type==="sale").reduce((s,m)=>s+Math.abs(n(m.quantity)),0);const revenue=history.filter(m=>m.type==="sale").reduce((s,m)=>s+n(m.totalRevenue),0);const cogs=history.filter(m=>m.type==="sale").reduce((s,m)=>s+n(m.totalCost),0);return {bought,sold,revenue,cogs,profit:revenue-cogs};};
   const low=visible.filter(p=>n(p.quantityOnHand)<=n(p.reorderLevel));
   const fmtDate=v=>v?.toDate?v.toDate().toLocaleDateString():v||"—";
