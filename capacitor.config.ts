@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
     url: 'https://empire-hq-1069f.web.app',
     cleartext: false
   },
+  // Explicitly trust the production host used by the remote Android WebView.
+  allowNavigation: ['empire-hq-1069f.web.app'],
   android: {
     allowMixedContent: false
   }
