@@ -24,7 +24,7 @@ const blankBiz = {name:"",category:"Other",currency:"USD",description:"",targetM
 
 export default function App(){
   const [user,setUser]=useState(null),[authMode,setAuthMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[authError,setAuthError]=useState(""),[inviteCode,setInviteCode]=useState(""),[joining,setJoining]=useState(false),[staffProfile,setStaffProfile]=useState(null),[staffChecking,setStaffChecking]=useState(false);
-  const [tab,setTab]=useState("overview"),[businesses,setBusinesses]=useState([]),[entries,setEntries]=useState([]),[goals,setGoals]=useState([]),[stockProducts,setStockProducts]=useState([]),[stockMovements,setStockMovements]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState("");
+  const [tab,setTab]=useState("overview"),[businesses,setBusinesses]=useState([]),[entries,setEntries]=useState([]),[goals,setGoals]=useState([]),[stockProducts,setStockProducts]=useState([]),[stockMovements,setStockMovements]=useState([]),[stockBatches,setStockBatches]=useState([]),[loading,setLoading]=useState(false),[error,setError]=useState("");
   const [backupBusy,setBackupBusy]=useState(false),[backupStatus,setBackupStatus]=useState("");
   const [entry,setEntry]=useState(blankEntry),[bizForm,setBizForm]=useState(blankBiz),[goalForm,setGoalForm]=useState({businessId:"",label:"",target:"",period:"Monthly",metric:"revenue"}),[showEntry,setShowEntry]=useState(false),[showBiz,setShowBiz]=useState(false),[showGoal,setShowGoal]=useState(false),[selectedBiz,setSelectedBiz]=useState("all"),[editingBiz,setEditingBiz]=useState(null),[mobileNav,setMobileNav]=useState(false);
   const [cogsEdits,setCogsEdits]=useState({}),[editingSale,setEditingSale]=useState(null);
@@ -37,12 +37,13 @@ export default function App(){
     setLoading(true);setError("");
     try{
       const base=`users/${user.uid}`;
-      const [b,e,g,p,m]=await Promise.all([
+      const [b,e,g,p,m,bt]=await Promise.all([
         getDocs(collection(db,`${base}/businesses`)),
         getDocs(query(collection(db,`${base}/entries`),orderBy("date","desc"))),
         getDocs(collection(db,`${base}/goals`)),
         getDocs(collection(db,`${base}/products`)),
-        getDocs(collection(db,`${base}/stockMovements`))
+        getDocs(collection(db,`${base}/stockMovements`)),
+        getDocs(collection(db,`${base}/stockBatches`))
       ]);
       let bs=b.docs.map(d=>({id:d.id,...d.data()}));
       let entryRows=e.docs.map(d=>({id:d.id,...d.data()}));
@@ -62,14 +63,14 @@ export default function App(){
       }
       // Owner workspaces are isolated. Never create or rename businesses during login.
       // Existing records are loaded as-is; a new owner starts with an empty workspace.
-      setBusinesses(bs);setEntries(entryRows.filter(row=>!row.archived));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));setStockProducts(p.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false));setStockMovements(m.docs.map(d=>({id:d.id,...d.data()})));
+      setBusinesses(bs);setEntries(entryRows.filter(row=>!row.archived));setGoals(g.docs.map(d=>({id:d.id,...d.data()})));setStockProducts(p.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false));setStockMovements(m.docs.map(d=>({id:d.id,...d.data()})));setStockBatches(bt.docs.map(d=>({id:d.id,...d.data()})));setStockBatches(bt.docs.map(d=>({id:d.id,...d.data()})));
     }catch(err){setError(err.message||"Could not load your records. Check Firestore setup and rules.");}
     setLoading(false);
   }
   async function refreshWorkspace(){
     if(!user)return;
     const base="users/"+user.uid;
-    const [b,e,g,p,m]=await Promise.all([getDocs(collection(db,base+"/businesses")),getDocs(query(collection(db,base+"/entries"),orderBy("date","desc"))),getDocs(collection(db,base+"/goals")),getDocs(collection(db,base+"/products")),getDocs(collection(db,base+"/stockMovements"))]);
+    const [b,e,g,p,m,bt]=await Promise.all([getDocs(collection(db,base+"/businesses")),getDocs(query(collection(db,base+"/entries"),orderBy("date","desc"))),getDocs(collection(db,base+"/goals")),getDocs(collection(db,base+"/products")),getDocs(collection(db,base+"/stockMovements")),getDocs(collection(db,base+"/stockBatches"))]);
     setStockProducts(p.docs.map(d=>({id:d.id,...d.data()})).filter(x=>x.active!==false));setStockMovements(m.docs.map(d=>({id:d.id,...d.data()})));
     setBusinesses(b.docs.map(d=>({id:d.id,...d.data()})));
     setEntries(e.docs.map(d=>({id:d.id,...d.data()})).filter(row=>!row.archived));
@@ -149,16 +150,20 @@ export default function App(){
   const activeBusinesses=businesses.filter(b=>b.status!=="Paused");
   const filtered=selectedBiz==="all"?entries:entries.filter(e=>e.businessId===selectedBiz);
   const currentMonth=filtered.filter(e=>(e.date||"")>=monthStart());
+  const stockMovementById=new Map(stockMovements.map(m=>[m.id,m]));
+  const saleCost=e=>{const linked=e.sourceMovementId?stockMovementById.get(e.sourceMovementId):null;const movementCost=num(linked?.totalCost)||num(linked?.batchCostOfSales);return num(e.cogs)>0?num(e.cogs):movementCost;};
+  const hasSaleCost=e=>saleCost(e)>0;
   const sales=e=>e.type==="sale"||e.type==="service";
   const sum=(arr,fn)=>arr.reduce((a,x)=>a+fn(x),0);
   const revenue=sum(currentMonth.filter(sales),e=>e.amount);
   const expenses=sum(currentMonth.filter(e=>["expense","stock"].includes(e.type)),e=>e.amount);
-  const cogs=sum(currentMonth.filter(sales),e=>e.cogs||0);
-  const stockMovementById=new Map(stockMovements.map(m=>[m.id,m]));const hasRecordedCogs=e=>num(e.cogs)>0||(!!e.sourceMovementId&&num(stockMovementById.get(e.sourceMovementId)?.totalCost||stockMovementById.get(e.sourceMovementId)?.batchCostOfSales)>0);const uncostedSales=currentMonth.filter(e=>e.type==="sale"&&num(e.amount)>0&&!hasRecordedCogs(e)).length;const allUncostedSales=entries.filter(e=>e.type==="sale"&&num(e.amount)>0&&!hasRecordedCogs(e));const opProfit=uncostedSales>0?null:revenue-cogs-sum(currentMonth.filter(e=>["expense","adjustment"].includes(e.type)),e=>e.amount);
+  const cogs=sum(currentMonth.filter(sales),saleCost);
+  const uncostedSales=currentMonth.filter(e=>e.type==="sale"&&num(e.amount)>0&&!hasSaleCost(e)).length;const allUncostedSales=entries.filter(e=>e.type==="sale"&&num(e.amount)>0&&!hasSaleCost(e));const opProfit=uncostedSales>0?null:revenue-cogs-sum(currentMonth.filter(e=>["expense","adjustment"].includes(e.type)),e=>e.amount);
   const stockSales=stockMovements.filter(m=>m.type==="sale");
-  const cashbookStockSales=entries.filter(e=>e.type==="sale"&&num(e.cogs)>0&&!e.sourceMovementId);
-  const stockProfitMade=stockSales.reduce((a,m)=>a+num(m.totalRevenue)-num(m.totalCost),0)+cashbookStockSales.reduce((a,e)=>a+num(e.amount)-num(e.cogs),0);
-  const estimatedStockProfit=stockProducts.reduce((a,p)=>a+Math.max(0,num(p.quantityOnHand))*(num(p.sellingPrice)-num(p.averageCost)),0);
+  const linkedSaleEntries=new Map(entries.filter(e=>e.sourceMovementId).map(e=>[e.sourceMovementId,e]));
+  const uncostedStockSales=stockSales.filter(m=>!(num(m.totalCost)>0||num(m.batchCostOfSales)>0||hasSaleCost(linkedSaleEntries.get(m.id)||{}))).length;
+  const stockProfitMade=uncostedStockSales>0?null:stockSales.reduce((a,m)=>a+num(m.totalRevenue)-(num(m.totalCost)||num(m.batchCostOfSales)||saleCost(linkedSaleEntries.get(m.id)||{})),0)+entries.filter(e=>e.type==="sale"&&!e.sourceMovementId).reduce((a,e)=>a+num(e.amount)-saleCost(e),0);
+  const estimatedStockProfit=stockProducts.reduce((total,p)=>{let left=Math.max(0,num(p.quantityOnHand)),profit=0;const lots=stockBatches.filter(b=>b.productId===p.id&&num(b.quantityRemaining)>0).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));for(const lot of lots){if(left<=0)break;const qty=Math.min(left,num(lot.quantityRemaining));profit+=qty*(num(lot.sellingPrice)-num(lot.unitCost));left-=qty;}if(left>0)profit+=left*(num(p.sellingPrice)-num(p.averageCost));return total+profit;},0);
   const customers=sum(currentMonth,e=>e.customers||0);
   const totalCashIn=sum(currentMonth.filter(e=>(["sale","service"].includes(e.type)&&e.paymentMethod!=="credit")||["receipt","capital","loan_in"].includes(e.type)),e=>e.amount);
   const totalCashOut=sum(currentMonth.filter(e=>(["expense","stock"].includes(e.type)&&e.paymentMethod!=="credit")||["supplier_payment","withdrawal","loan_out"].includes(e.type)),e=>e.amount);
