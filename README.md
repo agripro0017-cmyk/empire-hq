@@ -83,3 +83,6 @@ The application includes a web app manifest, install icon and service worker for
 6. The employee signs in to see only tasks assigned to their UID and approved business scope. They can update task status and completion evidence. Revoke access from Employees when needed.
 
 The invitation code is a one-time bearer token; share it only with the intended employee. Staff roles are descriptive at this stage: all non-task collections and all owner financial data remain inaccessible to employees. This is intentionally restrictive until each additional role-specific permission and approval workflow has been implemented and tested.
+
+
+<!-- Deployment trigger: redeploy the unchanged 10 December application baseline. -->
