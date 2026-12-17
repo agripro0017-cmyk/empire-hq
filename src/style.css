@@ -84,3 +84,9 @@
 .profit-overview strong { font:800 27px Manrope; }
 .profit-overview small { font-size:11px; line-height:1.5; color:inherit; opacity:.82; }
 @media(max-width:760px) { .profit-overview { grid-template-columns:1fr; gap:9px; } .profit-overview > div { padding:15px; } .profit-overview strong { font-size:24px; } }
+
+
+/* Keep every green navigation item reachable on short phone screens. */
+.sidebar{height:100vh;height:100dvh;min-height:0;max-height:100dvh;overflow-y:auto!important;overflow-x:hidden;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;touch-action:pan-y;}
+.sidebar>.brand,.sidebar>.nav-label,.sidebar>.nav-item,.sidebar>.sidebar-bottom{flex:0 0 auto;}
+.sidebar>.sidebar-bottom{margin-top:16px;padding-bottom:max(12px,env(safe-area-inset-bottom));}
