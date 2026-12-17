@@ -31,8 +31,8 @@ jobs:
           java-version: '21'
       - name: Install dependencies
         run: npm install
-      - name: Build web application
-        run: npm run build
+      - name: Build web application with the source release version
+        run: VITE_APP_VERSION="${GITHUB_SHA}" npm run build
       - name: Prepare custom Android launcher icon generator
         run: |
           npm install --no-save --package-lock=false sharp @capacitor/assets
