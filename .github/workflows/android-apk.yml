@@ -64,3 +64,5 @@ jobs:
           body: Install the EMPIRE HQ Android application using the APK attached to this release.
           files: empire-hq.apk
           make_latest: true
+
+# Rebuild the Android APK from the restored 10 December baseline.
