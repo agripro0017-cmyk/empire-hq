@@ -195,6 +195,7 @@ export async function postCashbookStockSale({ db, uid, entry, productId }) {
 
       result = {
         entry: { ...cashbookEntry, id: entryRef.id },
+        movement: { ...movement, id: moveRef.id },
         product: { id: productSnap.id, ...product, quantityOnHand: onHand - quantity }
       };
     });
